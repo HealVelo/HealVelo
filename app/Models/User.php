@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -42,5 +43,15 @@ class User extends Authenticatable
     public function students()
     {
         return $this->hasMany(User::class, 'supervisor_id');
+    }
+
+        public function profile(): HasOne
+    {
+        return $this->hasOne(Profile::class);
+    }
+
+        public function settings(): HasOne
+    {
+        return $this->hasOne(UserSetting::class);
     }
 }
