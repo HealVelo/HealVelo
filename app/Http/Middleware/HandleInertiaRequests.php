@@ -39,11 +39,10 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'auth' => [
                 'user' => $request->user() ? [
-                    'id'                => $request->user()->id,
-                    'name'              => $request->user()->name,
-                    'email'             => $request->user()->email,
-                    'role'              => $request->user()->role ?? 'mahasiswa',
-                    'identifier_number' => $request->user()->identifier_number ?? '',
+                    'id'    => $request->user()->id,
+                    'name'  => $request->user()->name,
+                    'email' => $request->user()->email,
+                    'role'  => $request->user()->role ?? 'mahasiswa',
                 ] : null,
             ],
             'flash' => [

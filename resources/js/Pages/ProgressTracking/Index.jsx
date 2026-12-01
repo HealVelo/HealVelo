@@ -2,42 +2,62 @@ import React, { useState, useMemo } from 'react';
 import { useForm, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import Button from '@/Components/Button';
-import { 
-  Search, 
-  TrendingUp, 
-  Plus, 
-  User, 
-  ChevronRight, 
-  X 
-} from 'lucide-react';
+import SearchableSelect from '@/Components/SearchableSelect';
+import { Search, TrendingUp, Plus, User, ChevronRight, X } from 'lucide-react';
+import { validateMinLength, validateRequired } from '@/utils/validation';
 
 const GERAKAN_DEFAULT = ['Fleksi', 'Ekstensi', 'Abduksi', 'Adduksi', 'Eksorotasi', 'Endorotasi'];
+
+const ASHWORTH_OPTIONS = [
+  { value: 'Grade 0 (Normal)', label: 'Grade 0 (Tonus Normal)' },
+  { value: 'Grade 1 (Ringan)', label: 'Grade 1 (Tahanan Ringan Akhir ROM)' },
+  { value: 'Grade 1+ (Ringan-Sedang)', label: 'Grade 1+ (Tahanan Ringan < 50% ROM)' },
+  { value: 'Grade 2 (Sedang)', label: 'Grade 2 (Tonus Meningkat Nyata)' },
+  { value: 'Grade 3 (Berat)', label: 'Grade 3 (Tonus Berat, Gerak Sulit)' },
+  { value: 'Grade 4 (Kaku Rigid)', label: 'Grade 4 (Kaku Rigid Ekstensi/Fleksi)' },
+];
 
 export default function ProgressTrackingIndex({ patients = [], selectedPatient = null, evaluations = [] }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [activeMetricTab, setActiveMetricTab] = useState('gmfm'); // 'gmfm' | 'nrs'
 
-  // Batas tanggal validasi
+  const hasGmfmData = useMemo(
+    () => (evaluations || []).some((ev) => ev.gmfm_score !== null && ev.gmfm_score !== '' && Number(ev.gmfm_score) > 0),
+    [evaluations]
+  );
+  const [activeMetricTab, setActiveMetricTab] = useState(() => (hasGmfmData ? 'gmfm' : 'nrs'));
+  const [touched, setTouched] = useState({});
+  const [clientErrors, setClientErrors] = useState({});
+
   const todayStr = new Date().toISOString().substring(0, 10);
-  const patientRegisteredDate = selectedPatient?.created_at 
-    ? selectedPatient.created_at.substring(0, 10) 
+  const patientRegisteredDate = selectedPatient?.created_at
+    ? selectedPatient.created_at.substring(0, 10)
     : '2020-01-01';
 
-  // Filter daftar pasien secara real-time
-  const filteredPatients = useMemo(() => {
-    return patients.filter((p) => 
-      p.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.no_rm?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [patients, searchTerm]);
+  const patientOptions = useMemo(
+    () =>
+      patients.map((p) => ({
+        value: String(p.id),
+        label: p.name,
+        sublabel: `RM: ${p.no_rm || '-'}`,
+      })),
+    [patients]
+  );
 
-  // Penomoran sesi berikutnya
+  const filteredPatients = useMemo(
+    () =>
+      patients.filter(
+        (p) =>
+          p.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          p.no_rm?.toLowerCase().includes(searchTerm.toLowerCase())
+      ),
+    [patients, searchTerm]
+  );
+
   const nextSessionNumber = (evaluations?.length || 0) + 1;
   const nextSessionCode = `T${nextSessionNumber}`;
 
-  // Form Evaluasi Sesi Baru
-  const { data, setData, processing, errors, reset, setError, clearErrors } = useForm({
+  const { data, setData, processing, errors, reset, clearErrors } = useForm({
     patient_id: selectedPatient?.id || '',
     session_code: nextSessionCode,
     evaluation_date: todayStr,
@@ -49,56 +69,91 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
     clinical_notes: '',
   });
 
-  // Handler Nilai NRS Terkunci Ketat: 0 - 10
+  const validateField = (field, value) => {
+    switch (field) {
+      case 'session_code':
+        return validateRequired(value, 'Kode sesi');
+      case 'evaluation_date':
+        return validateRequired(value, 'Tanggal evaluasi');
+      case 'gmfm_score': {
+        if (value === '' || value === null || value === undefined) return '';
+        const num = Number(value);
+        return Number.isNaN(num) || num < 0 || num > 100
+          ? 'Skor GMFM harus di antara 0 sampai 100%.'
+          : '';
+      }
+      case 'clinical_notes':
+        return validateMinLength(value, 5, 'Catatan klinis');
+      default:
+        return '';
+    }
+  };
+
+  const handleFieldChange = (field, value) => {
+    setData(field, value);
+    clearErrors(field);
+    if (touched[field] || clientErrors[field]) {
+      setClientErrors((prev) => ({ ...prev, [field]: validateField(field, value) }));
+    }
+  };
+
+  const handleFieldBlur = (field) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    setClientErrors((prev) => ({ ...prev, [field]: validateField(field, data[field]) }));
+  };
+
+  const errFor = (field) => clientErrors[field] || errors[field] || '';
+
   const handleNrsChange = (field, rawValue) => {
     if (rawValue === '') {
       setData('pain_nrs', { ...data.pain_nrs, [field]: '' });
       return;
     }
     let val = parseInt(rawValue, 10);
-    if (isNaN(val)) val = 0;
+    if (Number.isNaN(val)) val = 0;
     if (val < 0) val = 0;
     if (val > 10) val = 10;
-
     clearErrors(`pain_nrs.${field}`);
     setData('pain_nrs', { ...data.pain_nrs, [field]: val });
   };
 
-  // Handler Nilai GMFM Terkunci Ketat: 0.0 - 100.0%
   const handleGmfmChange = (rawValue) => {
     if (rawValue === '') {
-      setData('gmfm_score', '');
+      handleFieldChange('gmfm_score', '');
       return;
     }
     let val = parseFloat(rawValue);
-    if (isNaN(val)) val = 0;
+    if (Number.isNaN(val)) val = 0;
     if (val < 0) val = 0;
     if (val > 100) val = 100;
-
-    clearErrors('gmfm_score');
-    setData('gmfm_score', val);
+    handleFieldChange('gmfm_score', val);
   };
 
   const handleSelectPatient = (id) => {
+    if (!id) return;
     router.visit(`/progress-tracking?patient_id=${id}`, { preserveState: true });
   };
 
   const handleSaveEvaluation = (e) => {
     e.preventDefault();
+    const nextErrors = {
+      session_code: validateField('session_code', data.session_code),
+      evaluation_date: validateField('evaluation_date', data.evaluation_date),
+      gmfm_score: validateField('gmfm_score', data.gmfm_score),
+      clinical_notes: validateField('clinical_notes', data.clinical_notes),
+    };
+    setTouched({
+      session_code: true,
+      evaluation_date: true,
+      gmfm_score: true,
+      clinical_notes: true,
+    });
+    setClientErrors(nextErrors);
 
-    // Validasi Catatan Klinis
-    if (!data.clinical_notes || data.clinical_notes.trim().length < 5) {
-      setError('clinical_notes', 'Catatan evaluasi wajib diisi minimal 5 karakter kalimat deskriptif.');
+    if (Object.values(nextErrors).some(Boolean)) {
       return;
     }
 
-    // Validasi Skor GMFM
-    if (data.gmfm_score === '' || isNaN(data.gmfm_score)) {
-      setError('gmfm_score', 'Skor GMFM wajib diisi dengan nilai antara 0 - 100%.');
-      return;
-    }
-
-    // Payload eksplisit memastikan evaluation_date dan session_name terkirim utuh
     const payload = {
       ...data,
       patient_id: selectedPatient?.id || data.patient_id,
@@ -109,18 +164,19 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
     router.post('/progress-tracking', payload, {
       onSuccess: () => {
         setIsModalOpen(false);
+        setTouched({});
+        setClientErrors({});
         reset();
       },
     });
   };
 
-  // Data time-series evaluasi
   const timelineData = useMemo(() => {
     if (evaluations && evaluations.length > 0) {
       return evaluations.map((ev) => ({
         session: ev.session_name || ev.session_code || 'T1',
         date: ev.evaluation_date ? String(ev.evaluation_date).substring(0, 10) : todayStr,
-        gmfm: Number(ev.gmfm_score) || 0,
+        gmfm: ev.gmfm_score !== null && ev.gmfm_score !== '' ? Number(ev.gmfm_score) : null,
         pain: Number(ev.pain_nrs?.gerak) || 0,
         ashworth: ev.ashworth_score || 'Grade 0',
         notes: ev.clinical_notes || '',
@@ -129,7 +185,6 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
     return [];
   }, [evaluations, todayStr]);
 
-  // Kalkulasi Chart SVG Responsif
   const chartWidth = 560;
   const chartHeight = 160;
   const padLeft = 40;
@@ -140,15 +195,14 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
   const chartPoints = useMemo(() => {
     return timelineData.map((item, idx) => {
       const x = padLeft + (idx * (chartWidth - padLeft - padRight)) / (timelineData.length - 1 || 1);
-      const val = activeMetricTab === 'gmfm' ? item.gmfm : item.pain;
-      
-      // Rentang skala akurat: GMFM (0 s/d 100%), NRS (0 s/d 10)
+      const val = activeMetricTab === 'gmfm' ? (item.gmfm ?? 0) : item.pain;
       const minVal = 0;
       const maxVal = activeMetricTab === 'gmfm' ? 100 : 10;
-      
       const boundedVal = Math.min(Math.max(val, minVal), maxVal);
-      const y = (chartHeight - padBottom) - ((boundedVal - minVal) / (maxVal - minVal)) * (chartHeight - padTop - padBottom);
-      
+      const y =
+        chartHeight -
+        padBottom -
+        ((boundedVal - minVal) / (maxVal - minVal)) * (chartHeight - padTop - padBottom);
       return { x, y, val, item };
     });
   }, [timelineData, activeMetricTab]);
@@ -156,64 +210,78 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
   const lineD = chartPoints.reduce((acc, p, idx) => `${acc} ${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '');
 
   return (
-    <AppLayout title="Progress Tracking (Evaluation)">
-      <div className="max-w-7xl mx-auto space-y-6">
-        
-        {/* Header Modul */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-              <TrendingUp className="text-blue-600" size={22} />
-              Progress Tracking & Evaluasi Pasien
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Pantau perkembangan klinis per sesi terapi ($T_1, T_2, T_3, \dots$) secara berkala dan visual.
-            </p>
+    <AppLayout title="Progress Tracking">
+      <div className="max-w-7xl mx-auto space-y-5">
+        {/* Header Ringkas */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+              <TrendingUp size={18} aria-hidden="true" />
+            </span>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">Progress Tracking</h1>
           </div>
 
           {selectedPatient && (
-            <Button variant="primary" onClick={() => setIsModalOpen(true)}>
-              <Plus size={15} /> Catat Evaluasi ({nextSessionCode})
+            <Button
+              variant="primary"
+              onClick={() => {
+                setClientErrors({});
+                setTouched({});
+                setIsModalOpen(true);
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+              <span>Catat Evaluasi ({nextSessionCode})</span>
             </Button>
           )}
         </div>
 
+        {/* Picker Cepat di Mobile */}
+        {patients.length > 0 && (
+          <div className="lg:hidden">
+            <SearchableSelect
+              label="Pilih pasien"
+              options={patientOptions}
+              value={selectedPatient?.id ? String(selectedPatient.id) : ''}
+              onChange={(val) => handleSelectPatient(val)}
+              placeholder="Ketik nama atau No. RM pasien..."
+            />
+          </div>
+        )}
+
         {/* Layout Split Master-Detail */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
-          {/* SISI KIRI: DIREKTORI PENCARIAN PASIEN (4 Kolom) */}
-          <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Sidebar Pasien Desktop */}
+          <div className="hidden lg:block lg:col-span-4 bg-white border border-slate-200 rounded-md p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Pilih Pasien Terdaftar
-              </h2>
-              <span className="text-[11px] font-mono bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold">
-                {patients.length} Total
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">Daftar Pasien</h2>
+              <span className="text-[11px] font-mono bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-semibold">
+                {patients.length}
               </span>
             </div>
 
-            {/* Input Pencarian Cepat */}
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+            <div className="relative flex items-center">
+              <Search size={14} className="absolute left-3 text-slate-400 pointer-events-none" aria-hidden="true" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Cari nama atau No. RM..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all"
+                className="w-full h-9 pl-9 pr-8 text-xs bg-slate-50 border border-slate-300 rounded-md focus:bg-white focus:border-blue-600 outline-none"
               />
               {searchTerm && (
-                <button 
-                  onClick={() => setSearchTerm('')} 
-                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs"
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Reset pencarian"
+                  className="absolute right-2 flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:text-slate-700"
                 >
-                  ✕
+                  <X size={13} aria-hidden="true" />
                 </button>
               )}
             </div>
 
-            {/* List Pasien */}
-            <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[500px] overflow-y-auto">
               {filteredPatients.length > 0 ? (
                 filteredPatients.map((p) => {
                   const isSelected = selectedPatient?.id === p.id;
@@ -222,144 +290,145 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
                       key={p.id}
                       type="button"
                       onClick={() => handleSelectPatient(p.id)}
-                      className={`w-full text-left p-3 rounded-xl transition-all flex items-center justify-between border ${
+                      className={`w-full text-left p-3 rounded-md transition-colors flex items-center justify-between border ${
                         isSelected
-                          ? 'bg-blue-50/90 border-blue-300 ring-1 ring-blue-400 shadow-xs'
-                          : 'bg-white border-slate-100 hover:border-slate-200 hover:bg-slate-50/70'
+                          ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500'
+                          : 'bg-white border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-center gap-3 truncate">
-                        <div className={`h-9 w-9 rounded-xl font-bold flex items-center justify-center text-xs shrink-0 ${
-                          isSelected ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700'
-                        }`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`h-9 w-9 rounded-md font-bold flex items-center justify-center text-xs shrink-0 ${
+                            isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
                           {p.name.substring(0, 2).toUpperCase()}
                         </div>
-                        <div className="truncate">
-                          <strong className={`block text-xs truncate ${isSelected ? 'text-blue-950 font-bold' : 'text-slate-900 font-semibold'}`}>
+                        <div className="min-w-0">
+                          <strong className={`block text-xs truncate ${isSelected ? 'text-blue-900' : 'text-slate-900'}`}>
                             {p.name}
                           </strong>
-                          <span className="text-[11px] font-mono text-slate-400 block">
+                          <span className="text-[11px] font-mono text-slate-500 block">
                             RM: {p.no_rm || '-'}
                           </span>
                         </div>
                       </div>
-                      <ChevronRight size={15} className={isSelected ? 'text-blue-600' : 'text-slate-300'} />
+                      <ChevronRight
+                        size={15}
+                        className={`shrink-0 ${isSelected ? 'text-blue-600' : 'text-slate-300'}`}
+                        aria-hidden="true"
+                      />
                     </button>
                   );
                 })
               ) : (
-                <div className="py-8 text-center text-slate-400 text-xs">
-                  Pasien tidak ditemukan.
-                </div>
+                <div className="py-8 text-center text-slate-400 text-xs">Pasien tidak ditemukan.</div>
               )}
             </div>
           </div>
 
-          {/* SISI KANAN: DETAIL TRACKING & EVALUASI (8 Kolom) */}
+          {/* Detail Tracking */}
           <div className="lg:col-span-8 space-y-5">
             {selectedPatient ? (
               <>
-                {/* Banner Profil Pasien Terpilih */}
-                <div className="bg-gradient-to-r from-slate-900 to-blue-950 text-white p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                {/* Banner Profil Pasien (Solid Slate-900) */}
+                <div className="bg-slate-900 text-white p-5 rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[10px] uppercase font-bold tracking-widest bg-blue-500/30 text-blue-200 px-2 py-0.5 rounded-md">
+                      <span className="text-[10px] uppercase font-bold tracking-wider bg-blue-600 text-white px-2 py-0.5 rounded">
                         Pasien Aktif
                       </span>
-                      <span className="text-xs text-slate-300 font-mono">ID #{selectedPatient.id}</span>
+                      <span className="text-xs text-slate-400 font-mono">RM: {selectedPatient.no_rm || '-'}</span>
                     </div>
-                    <h2 className="text-lg font-extrabold">{selectedPatient.name}</h2>
+                    <h2 className="text-lg font-bold">{selectedPatient.name}</h2>
                     <p className="text-xs text-slate-300 mt-0.5">
-                      No. RM: <strong className="text-white font-mono">{selectedPatient.no_rm || '-'}</strong> | {selectedPatient.gender} | {selectedPatient.age} Tahun
+                      {selectedPatient.gender} &middot; {selectedPatient.age} Tahun
                     </p>
                   </div>
-                  <div className="text-left sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-white/10">
+                  <div className="text-left sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-700">
                     <span className="text-[10px] text-slate-400 uppercase font-semibold block">Diagnosis Rujukan</span>
-                    <strong className="text-xs text-blue-200 block max-w-xs truncate">
-                      {selectedPatient.medical_diagnosis || 'Belum ada rujukan diagnosis'}
+                    <strong className="text-xs text-white block max-w-xs truncate">
+                      {selectedPatient.medical_diagnosis || 'Belum ada diagnosis'}
                     </strong>
                   </div>
                 </div>
 
                 {timelineData.length > 0 ? (
                   <>
-                    {/* Grafik Visual Kurva Pemulihan */}
-                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+                    {/* Grafik */}
+                    <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                        <div>
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                            Grafik Perkembangan Terapi
-                          </h3>
-                          <p className="text-[11px] text-slate-400">Tren perubahan nilai motorik dan penurunan nyeri</p>
-                        </div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                          Grafik Perkembangan Terapi
+                        </h3>
 
-                        <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs self-start">
-                          <button
-                            type="button"
-                            onClick={() => setActiveMetricTab('gmfm')}
-                            className={`px-3 py-1 font-bold rounded-lg transition-all ${
-                              activeMetricTab === 'gmfm' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                            }`}
-                          >
-                            GMFM Motorik (%)
-                          </button>
+                        <div className="flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-xs self-start">
                           <button
                             type="button"
                             onClick={() => setActiveMetricTab('nrs')}
-                            className={`px-3 py-1 font-bold rounded-lg transition-all ${
-                              activeMetricTab === 'nrs' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                            className={`px-3 py-1 font-semibold rounded transition-colors ${
+                              activeMetricTab === 'nrs' ? 'bg-white text-blue-600' : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             Skala Nyeri (NRS)
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveMetricTab('gmfm')}
+                            className={`px-3 py-1 font-semibold rounded transition-colors ${
+                              activeMetricTab === 'gmfm' ? 'bg-white text-blue-600' : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            GMFM (%)
+                          </button>
                         </div>
                       </div>
 
-                      {/* SVG Chart Tanpa Overflow Menabrak */}
-                      <div className="w-full h-52 bg-slate-50/50 border border-slate-100 rounded-xl pt-2 overflow-hidden relative">
+                      <div className="w-full h-52 bg-slate-50 border border-slate-200 rounded-md pt-2 overflow-hidden">
                         <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-full">
                           {[0.2, 0.45, 0.7].map((r, i) => (
-                            <line 
-                              key={i} 
-                              x1={padLeft} 
-                              y1={chartHeight * r} 
-                              x2={chartWidth - padRight} 
-                              y2={chartHeight * r} 
-                              stroke="#e2e8f0" 
-                              strokeDasharray="3 3" 
+                            <line
+                              key={i}
+                              x1={padLeft}
+                              y1={chartHeight * r}
+                              x2={chartWidth - padRight}
+                              y2={chartHeight * r}
+                              stroke="#E2E8F0"
+                              strokeDasharray="3 3"
                             />
                           ))}
-                          <path 
-                            d={lineD} 
-                            fill="none" 
-                            stroke={activeMetricTab === 'gmfm' ? '#2563eb' : '#e11d48'} 
-                            strokeWidth="2.5" 
-                            strokeLinecap="round" 
-                            strokeLinejoin="round" 
+                          <path
+                            d={lineD}
+                            fill="none"
+                            stroke={activeMetricTab === 'gmfm' ? '#2563EB' : '#E11D48'}
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
                           />
                           {chartPoints.map((pt, idx) => (
                             <g key={idx}>
-                              <circle 
-                                cx={pt.x} 
-                                cy={pt.y} 
-                                r="4.5" 
-                                fill="#ffffff" 
-                                stroke={activeMetricTab === 'gmfm' ? '#2563eb' : '#e11d48'} 
-                                strokeWidth="2.5" 
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r="4.5"
+                                fill="#FFFFFF"
+                                stroke={activeMetricTab === 'gmfm' ? '#2563EB' : '#E11D48'}
+                                strokeWidth="2.5"
                               />
-                              <text 
-                                x={pt.x} 
-                                y={pt.y - 8} 
-                                textAnchor="middle" 
+                              <text
+                                x={pt.x}
+                                y={pt.y - 8}
+                                textAnchor="middle"
                                 className="text-[10px] font-mono font-bold fill-slate-800"
                               >
-                                {pt.val}{activeMetricTab === 'gmfm' ? '%' : ''}
+                                {pt.val}
+                                {activeMetricTab === 'gmfm' ? '%' : ''}
                               </text>
-                              <text 
-                                x={pt.x} 
-                                y={chartHeight - 8} 
-                                textAnchor="middle" 
-                                className="text-[9px] font-mono font-bold fill-slate-400"
+                              <text
+                                x={pt.x}
+                                y={chartHeight - 8}
+                                textAnchor="middle"
+                                className="text-[9px] font-mono font-bold fill-slate-500"
                               >
                                 {pt.item.session}
                               </text>
@@ -368,17 +437,20 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
                         </svg>
                       </div>
 
-                      {/* Kartu Ringkasan Sesi Fleksibel */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
                         {timelineData.map((d, index) => (
-                          <div key={index} className="border border-slate-200 bg-white p-3 rounded-xl text-center shadow-xs">
-                            <span className="text-[10px] font-mono font-bold text-blue-700 block truncate">
+                          <div key={index} className="border border-slate-200 bg-white p-3 rounded-md text-center">
+                            <span className="text-[10px] font-mono font-bold text-blue-600 block truncate">
                               {d.session} ({d.date.substring(5)})
                             </span>
-                            <strong className="text-sm font-extrabold text-slate-900 block my-0.5">
-                              {activeMetricTab === 'gmfm' ? `${d.gmfm}%` : `Nyeri: ${d.pain}/10`}
+                            <strong className="text-sm font-bold text-slate-900 block my-0.5">
+                              {activeMetricTab === 'gmfm'
+                                ? d.gmfm !== null
+                                  ? `${d.gmfm}%`
+                                  : '-'
+                                : `Nyeri: ${d.pain}/10`}
                             </strong>
-                            <span className="text-[10px] text-slate-400 block font-mono truncate" title={d.ashworth}>
+                            <span className="text-[10px] text-slate-500 block font-mono truncate" title={d.ashworth}>
                               {d.ashworth}
                             </span>
                           </div>
@@ -386,52 +458,62 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
                       </div>
                     </div>
 
-                    {/* Matriks Komparasi Tabel */}
-                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+                    {/* Tabel Komparasi */}
+                    <div className="bg-white border border-slate-200 rounded-md p-5 space-y-3">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                        Matriks Komparasi Antar Sesi Kunjungan
+                        Matriks Komparasi Sesi
                       </h3>
-                      <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                      <div className="overflow-x-auto border border-slate-200 rounded-md">
                         <table className="min-w-full divide-y divide-slate-200 text-xs">
-                          <thead className="bg-slate-800 text-white font-bold uppercase text-[10px]">
+                          <thead className="bg-slate-900 text-white font-semibold uppercase text-[10px]">
                             <tr>
                               <th className="px-4 py-2.5 text-left w-1/4 border-r border-slate-700">Parameter</th>
                               {timelineData.map((d, idx) => (
-                                <th key={idx} className="px-4 py-2.5 text-center border-r border-slate-700 last:border-r-0 bg-blue-900">
+                                <th key={idx} className="px-4 py-2.5 text-center border-r border-slate-700 last:border-r-0">
                                   {d.session} ({d.date.substring(5)})
                                 </th>
                               ))}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100 bg-white">
+                          <tbody className="divide-y divide-slate-200 bg-white">
                             <tr>
-                              <td className="px-4 py-2.5 font-bold text-slate-700 bg-slate-50 border-r border-slate-100">GMFM Motorik</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-700 bg-slate-50 border-r border-slate-200">
+                                Nyeri Gerak (NRS)
+                              </td>
                               {timelineData.map((d, i) => (
-                                <td key={i} className="px-4 py-2.5 text-center font-mono font-bold text-blue-700 border-r border-slate-100 last:border-r-0">
-                                  {d.gmfm}%
-                                </td>
-                              ))}
-                            </tr>
-                            <tr>
-                              <td className="px-4 py-2.5 font-bold text-slate-700 bg-slate-50 border-r border-slate-100">Nyeri Gerak (NRS)</td>
-                              {timelineData.map((d, i) => (
-                                <td key={i} className="px-4 py-2.5 text-center font-mono font-bold text-rose-600 border-r border-slate-100 last:border-r-0">
+                                <td key={i} className="px-4 py-2.5 text-center font-mono font-bold text-rose-600 border-r border-slate-200 last:border-r-0">
                                   {d.pain} / 10
                                 </td>
                               ))}
                             </tr>
+                            {timelineData.some((d) => d.gmfm !== null) && (
+                              <tr>
+                                <td className="px-4 py-2.5 font-semibold text-slate-700 bg-slate-50 border-r border-slate-200">
+                                  GMFM Motorik
+                                </td>
+                                {timelineData.map((d, i) => (
+                                  <td key={i} className="px-4 py-2.5 text-center font-mono font-bold text-blue-600 border-r border-slate-200 last:border-r-0">
+                                    {d.gmfm !== null ? `${d.gmfm}%` : '-'}
+                                  </td>
+                                ))}
+                              </tr>
+                            )}
                             <tr>
-                              <td className="px-4 py-2.5 font-bold text-slate-700 bg-slate-50 border-r border-slate-100">Spastisitas Ashworth</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-700 bg-slate-50 border-r border-slate-200">
+                                Skala Ashworth
+                              </td>
                               {timelineData.map((d, i) => (
-                                <td key={i} className="px-4 py-2.5 text-center font-mono text-slate-800 border-r border-slate-100 last:border-r-0">
+                                <td key={i} className="px-4 py-2.5 text-center font-mono text-slate-800 border-r border-slate-200 last:border-r-0">
                                   {d.ashworth}
                                 </td>
                               ))}
                             </tr>
                             <tr>
-                              <td className="px-4 py-2.5 font-bold text-slate-700 bg-slate-50 border-r border-slate-100">Catatan Terapis</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-700 bg-slate-50 border-r border-slate-200">
+                                Catatan Terapis
+                              </td>
                               {timelineData.map((d, i) => (
-                                <td key={i} className="px-4 py-2.5 text-slate-600 italic text-[11px] border-r border-slate-100 last:border-r-0">
+                                <td key={i} className="px-4 py-2.5 text-slate-600 text-[11px] border-r border-slate-200 last:border-r-0">
                                   {d.notes || '-'}
                                 </td>
                               ))}
@@ -442,190 +524,186 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
                     </div>
                   </>
                 ) : (
-                  <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center space-y-3">
-                    <TrendingUp size={32} className="mx-auto text-slate-300" />
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-800">Belum Ada Sesi Evaluasi</h3>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Pasien ini belum memiliki catatan evaluasi terapi berkala. Klik tombol di bawah untuk mencatat sesi evaluasi pertama ({nextSessionCode}).
-                      </p>
-                    </div>
-                    <Button variant="primary" onClick={() => setIsModalOpen(true)}>
-                      <Plus size={14} /> Catat Evaluasi ({nextSessionCode})
+                  <div className="bg-white border border-dashed border-slate-300 rounded-md p-10 text-center space-y-3">
+                    <TrendingUp size={28} className="mx-auto text-slate-300" aria-hidden="true" />
+                    <h3 className="text-sm font-bold text-slate-800">Belum Ada Sesi Evaluasi</h3>
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        setClientErrors({});
+                        setTouched({});
+                        setIsModalOpen(true);
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Catat Evaluasi ({nextSessionCode})</span>
                     </Button>
                   </div>
                 )}
               </>
             ) : (
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-sm">
-                <User size={36} className="mx-auto text-slate-300 mb-2" />
-                <h3 className="text-sm font-bold text-slate-700">Pilih Pasien Terlebih Dahulu</h3>
-                <p className="text-xs text-slate-400 mt-1">Pilih salah satu pasien di daftar sebelah kiri untuk melihat evaluasi berkala.</p>
+              <div className="bg-white border border-slate-200 rounded-md p-12 text-center">
+                <User size={32} className="mx-auto text-slate-300 mb-2" aria-hidden="true" />
+                <h3 className="text-sm font-bold text-slate-700">Belum Ada Pasien Dipilih</h3>
               </div>
             )}
           </div>
-
         </div>
-
       </div>
 
-      {/* ========================================================= */}
-      {/* MODAL INPUT SESI EVALUASI BARU (DENGAN VALIDASI KETAT)   */}
-      {/* ========================================================= */}
+      {/* MODAL INPUT SESI EVALUASI BARU */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-300 shadow-2xl rounded-2xl max-w-xl w-full my-8 overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/80">
-              <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                  Tambah Sesi Evaluasi ({data.session_code})
-                </h3>
-                <p className="text-xs text-slate-500">Pasien: <strong className="text-slate-800">{selectedPatient?.name}</strong></p>
-              </div>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X size={18} />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+          <div className="bg-white border border-slate-200 shadow-xl rounded-md max-w-xl w-full my-8 overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
+              <h3 className="text-sm font-bold text-slate-900">
+                Tambah Evaluasi ({data.session_code}) &middot; {selectedPatient?.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                aria-label="Tutup modal"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+              >
+                <X size={17} aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEvaluation} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
-              
-              {/* Header Sesi & Tanggal (Terkunci Min & Max) */}
-              <div className="grid grid-cols-2 gap-3 bg-blue-50/60 border border-blue-200 p-3 rounded-xl">
+            <form onSubmit={handleSaveEvaluation} noValidate className="p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 border border-slate-200 p-3.5 rounded-md">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase text-blue-900 mb-1">Kode Sesi</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kode Sesi <span className="text-rose-600 font-bold">*</span>
+                  </label>
                   <input
                     type="text"
                     value={data.session_code}
-                    onChange={(e) => setData('session_code', e.target.value)}
-                    required
-                    placeholder="Contoh: T1, T2, T3"
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold bg-white outline-none focus:border-blue-600"
+                    onChange={(e) => handleFieldChange('session_code', e.target.value)}
+                    onBlur={() => handleFieldBlur('session_code')}
+                    placeholder="Contoh: T1"
+                    className={`w-full h-10 border rounded-md px-3 text-xs font-mono font-bold outline-none ${
+                      errFor('session_code')
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-300 bg-white focus:border-blue-600'
+                    }`}
                   />
-                  {errors.session_code && <span className="text-[10px] text-red-600 mt-1 block">{errors.session_code}</span>}
+                  {errFor('session_code') && (
+                    <span role="alert" className="text-[11px] font-medium text-rose-600 mt-1 block">
+                      {errFor('session_code')}
+                    </span>
+                  )}
                 </div>
+
                 <div>
-                  <label className="block text-[10px] font-bold uppercase text-blue-900 mb-1">Tanggal Evaluasi</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Tanggal Evaluasi <span className="text-rose-600 font-bold">*</span>
+                  </label>
                   <input
                     type="date"
                     min={patientRegisteredDate}
                     max={todayStr}
                     value={data.evaluation_date || todayStr}
-                    onChange={(e) => setData('evaluation_date', e.target.value)}
-                    required
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white outline-none focus:border-blue-600"
+                    onChange={(e) => handleFieldChange('evaluation_date', e.target.value)}
+                    onBlur={() => handleFieldBlur('evaluation_date')}
+                    className={`w-full h-10 border rounded-md px-3 text-xs outline-none ${
+                      errFor('evaluation_date')
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-300 bg-white focus:border-blue-600'
+                    }`}
                   />
-                  {errors.evaluation_date && <span className="text-[10px] text-red-600 mt-1 block">{errors.evaluation_date}</span>}
+                  {errFor('evaluation_date') && (
+                    <span role="alert" className="text-[11px] font-medium text-rose-600 mt-1 block">
+                      {errFor('evaluation_date')}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* 1. Evaluasi Nyeri (NRS) - Kunci 0 sampai 10 */}
-              <div className="border border-slate-200 p-3.5 rounded-xl bg-slate-50/40">
+              {/* Skala Nyeri NRS */}
+              <div className="border border-slate-200 p-3.5 rounded-md bg-slate-50">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-1.5 mb-2.5">
-                  <span className="font-bold uppercase text-slate-800 text-[11px]">
-                    Skala Nyeri NRS
+                  <span className="font-bold text-slate-800 text-xs">
+                    Skala Nyeri NRS (0–10) <span className="text-rose-600 font-bold">*</span>
                   </span>
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase">Rentang 0 - 10</span>
                 </div>
-                
                 <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[10px] text-slate-600 font-semibold mb-1">Diam (0-10)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      value={data.pain_nrs.diam}
-                      onChange={(e) => handleNrsChange('diam', e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-lg p-2 text-center font-mono font-bold text-xs focus:border-blue-600 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-slate-600 font-semibold mb-1">Tekan (0-10)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      value={data.pain_nrs.tekan}
-                      onChange={(e) => handleNrsChange('tekan', e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-lg p-2 text-center font-mono font-bold text-xs focus:border-blue-600 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-slate-600 font-semibold mb-1">Gerak (0-10)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="10"
-                      value={data.pain_nrs.gerak}
-                      onChange={(e) => handleNrsChange('gerak', e.target.value)}
-                      className="w-full border border-slate-300 bg-white rounded-lg p-2 text-center font-mono font-bold text-xs focus:border-blue-600 outline-none"
-                    />
-                  </div>
+                  {[
+                    ['diam', 'Diam'],
+                    ['tekan', 'Tekan'],
+                    ['gerak', 'Gerak'],
+                  ].map(([key, label]) => (
+                    <div key={key}>
+                      <label className="block text-[11px] text-slate-600 font-semibold mb-1">{label}</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="10"
+                        value={data.pain_nrs[key]}
+                        onChange={(e) => handleNrsChange(key, e.target.value)}
+                        className="w-full h-10 border border-slate-300 bg-white rounded-md p-2 text-center font-mono font-bold text-xs focus:border-blue-600 outline-none"
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              {/* 2. Uji Fungsional & Spastisitas - Kunci GMFM 0.0 - 100.0% */}
-              <div className="grid grid-cols-2 gap-3 border border-slate-200 p-3.5 rounded-xl bg-slate-50/40">
+              {/* GMFM Opsional & Ashworth */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-slate-200 p-3.5 rounded-md bg-slate-50">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-700 mb-1">
-                    GMFM Motorik (%) <span className="text-red-600">*</span>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Skor GMFM (%) <span className="font-normal text-slate-400">(opsional)</span>
                   </label>
                   <input
                     type="number"
                     step="0.1"
                     min="0"
                     max="100"
-                    placeholder="Nilai 0 - 100 (cth: 70.4)"
+                    placeholder="0 - 100"
                     value={data.gmfm_score}
                     onChange={(e) => handleGmfmChange(e.target.value)}
-                    required
-                    className={`w-full border rounded-lg p-2 text-xs font-mono font-bold bg-white outline-none ${
-                      errors.gmfm_score ? 'border-red-500 bg-red-50' : 'border-slate-300 focus:border-blue-600'
+                    onBlur={() => handleFieldBlur('gmfm_score')}
+                    className={`w-full h-10 border rounded-md px-3 text-xs font-mono font-bold outline-none ${
+                      errFor('gmfm_score')
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-300 bg-white focus:border-blue-600'
                     }`}
                   />
-                  {errors.gmfm_score && <span className="text-[10px] text-red-600 mt-1 block">{errors.gmfm_score}</span>}
+                  {errFor('gmfm_score') && (
+                    <span role="alert" className="text-[11px] font-medium text-rose-600 mt-1 block">
+                      {errFor('gmfm_score')}
+                    </span>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-700 mb-1">
-                    Skala Ashworth (Spastisitas)
-                  </label>
-                  <select
-                    value={data.ashworth_score}
-                    onChange={(e) => setData('ashworth_score', e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white focus:border-blue-600 outline-none"
-                  >
-                    <option value="Grade 0 (Normal)">Grade 0 (Tonus Normal)</option>
-                    <option value="Grade 1 (Ringan)">Grade 1 (Tahanan Ringan Akhir ROM)</option>
-                    <option value="Grade 1+ (Ringan-Sedang)">Grade 1+ (Tahanan Ringan &lt; 50% ROM)</option>
-                    <option value="Grade 2 (Sedang)">Grade 2 (Tonus Meningkat Nyata)</option>
-                    <option value="Grade 3 (Berat)">Grade 3 (Tonus Berat, Gerak Sulit)</option>
-                    <option value="Grade 4 (Kaku Rigid)">Grade 4 (Kaku Rigid Ekstensi/Fleksi)</option>
-                  </select>
-                </div>
+                <SearchableSelect
+                  label="Skala Ashworth"
+                  options={ASHWORTH_OPTIONS}
+                  value={data.ashworth_score}
+                  onChange={(val) => setData('ashworth_score', val)}
+                  placeholder="Pilih tingkat tonus..."
+                />
               </div>
 
-              {/* 3. Catatan Klinis */}
+              {/* Catatan Klinis */}
               <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1">
-                  Catatan Klinis Evaluasi <span className="text-red-600">*</span>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Catatan Klinis Evaluasi <span className="text-rose-600 font-bold">*</span>
                 </label>
                 <textarea
                   rows="3"
                   value={data.clinical_notes}
-                  onChange={(e) => {
-                    clearErrors('clinical_notes');
-                    setData('clinical_notes', e.target.value);
-                  }}
-                  required
-                  placeholder="Wajib diisi: Jelaskan respon pasien, peningkatan mobilitas sendi, atau anjuran latihan rumah..."
-                  className={`w-full border rounded-lg p-2.5 text-xs outline-none ${
-                    errors.clinical_notes ? 'border-red-500 bg-red-50' : 'border-slate-300 focus:border-blue-600'
+                  onChange={(e) => handleFieldChange('clinical_notes', e.target.value)}
+                  onBlur={() => handleFieldBlur('clinical_notes')}
+                  placeholder="Respon pasien, perkembangan mobilitas, atau anjuran latihan..."
+                  className={`w-full border rounded-md p-2.5 text-xs sm:text-sm outline-none ${
+                    errFor('clinical_notes')
+                      ? 'border-rose-500 bg-rose-50'
+                      : 'border-slate-300 bg-white focus:border-blue-600'
                   }`}
                 />
-                {errors.clinical_notes && (
-                  <span className="text-[10px] text-red-600 mt-1 block font-medium">
-                    {errors.clinical_notes}
+                {errFor('clinical_notes') && (
+                  <span role="alert" className="text-[11px] font-medium text-rose-600 mt-1 block">
+                    {errFor('clinical_notes')}
                   </span>
                 )}
               </div>
@@ -635,14 +713,13 @@ export default function ProgressTrackingIndex({ patients = [], selectedPatient =
                   Batal
                 </Button>
                 <Button type="submit" variant="primary" disabled={processing}>
-                  Simpan Sesi Evaluasi
+                  {processing ? 'Menyimpan...' : 'Simpan Evaluasi'}
                 </Button>
               </div>
             </form>
           </div>
         </div>
       )}
-
     </AppLayout>
   );
 }

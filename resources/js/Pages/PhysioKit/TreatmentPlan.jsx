@@ -81,17 +81,17 @@ export default function TreatmentPlan({
   // ==========================================
   // 2. PENANDATANGAN DOKUMEN RESMI
   // ==========================================
-  const defaultSupervisorId = isSupervisorUser 
-    ? currentUser?.id 
+  const defaultSupervisorId = isSupervisorUser
+    ? currentUser?.id
     : (currentUser?.supervisor?.id || availableSupervisors[0]?.id || '');
-    
+
   const defaultSupervisorName = isSupervisorUser
-    ? currentUser?.name 
+    ? currentUser?.name
     : (currentUser?.supervisor?.name || availableSupervisors[0]?.name || '');
 
   const defaultSupervisorNik = isSupervisorUser
-    ? (currentUser?.identifier_number || currentUser?.nim || '')
-    : (currentUser?.supervisor?.identifier_number || currentUser?.supervisor?.nik || availableSupervisors[0]?.identifier_number || '');
+    ? (currentUser?.nim || '')
+    : (currentUser?.supervisor?.nik || '');
 
   const [selectedSupervisorId, setSelectedSupervisorId] = useState(defaultSupervisorId);
   const [supervisorName, setSupervisorName] = useState(defaultSupervisorName);
@@ -100,7 +100,7 @@ export default function TreatmentPlan({
 
   const [includeStudent, setIncludeStudent] = useState(!isSupervisorUser);
   const defaultStudentName = !isSupervisorUser ? (currentUser?.name || availableStudents[0]?.name || '') : '';
-  const defaultStudentNim = !isSupervisorUser ? (currentUser?.identifier_number || currentUser?.nim || availableStudents[0]?.identifier_number || '') : '';
+  const defaultStudentNim = !isSupervisorUser ? (currentUser?.nim || '') : '';
 
   const [studentName, setStudentName] = useState(defaultStudentName);
   const [studentNim, setStudentNim] = useState(defaultStudentNim);
@@ -111,9 +111,9 @@ export default function TreatmentPlan({
   );
   const [isEditingSignatures, setIsEditingSignatures] = useState(false);
 
-  const handleSupervisorChange = (e) => {
-    const val = e.target.value;
-    if (val === 'manual') {
+  const handleSupervisorChange = (inputVal) => {
+    const val = typeof inputVal === 'object' ? inputVal?.target?.value : inputVal;
+    if (val === 'manual' || !val) {
       setSupervisorMode('manual');
       setSelectedSupervisorId('');
       setSupervisorName('');
@@ -124,7 +124,13 @@ export default function TreatmentPlan({
       const found = availableSupervisors.find((s) => String(s.id) === String(val));
       if (found) {
         setSupervisorName(found.name);
-        setSupervisorNik(found.identifier_number || '');
+        if (isSupervisorUser && String(found.id) === String(currentUser?.id)) {
+          setSupervisorNik(currentUser?.nim || '');
+        } else if (String(found.id) === String(currentUser?.supervisor?.id)) {
+          setSupervisorNik(currentUser?.supervisor?.nik || '');
+        } else {
+          setSupervisorNik('');
+        }
       }
     }
   };
@@ -151,11 +157,8 @@ export default function TreatmentPlan({
             <ArrowLeft size={14} /> Kembali ke Profil Pasien
           </a>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            Lembar Laporan Status Klinik S1 Fisioterapi (Format ICF)
+            Laporan Status Klinik ICF
           </h1>
-          <p className="text-xs text-slate-500 font-mono">
-            Sesuai Standar Form Kepaniteraan Klinis II UMS
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -307,18 +310,18 @@ export default function TreatmentPlan({
               </div>
 
               <div>
-                <strong className="block font-bold">Prenatal</strong>
-                <p className="text-slate-800">• {assessment.riwayat_prenatal || assessment.riwayat_penyakit_dahulu || '-'}</p>
+                <strong className="block font-bold">Riwayat Penyakit Dahulu (RPD):</strong>
+                <p className="text-slate-800">• {assessment.riwayat_penyakit_dahulu || assessment.riwayat_prenatal || '-'}</p>
               </div>
 
               <div>
-                <strong className="block font-bold">Natal</strong>
-                <p className="text-slate-800">• {assessment.riwayat_natal || assessment.riwayat_penyakit_penyerta || '-'}</p>
+                <strong className="block font-bold">Riwayat Penyakit Penyerta:</strong>
+                <p className="text-slate-800">• {assessment.riwayat_penyakit_penyerta || assessment.riwayat_natal || '-'}</p>
               </div>
 
               <div>
-                <strong className="block font-bold">Postnatal</strong>
-                <p className="text-slate-800">• {assessment.riwayat_postnatal || assessment.riwayat_pribadi_keluarga || '-'}</p>
+                <strong className="block font-bold">Riwayat Pribadi &amp; Keluarga:</strong>
+                <p className="text-slate-800">• {assessment.riwayat_pribadi_keluarga || assessment.riwayat_postnatal || '-'}</p>
               </div>
             </div>
           </div>
@@ -406,21 +409,25 @@ export default function TreatmentPlan({
               </p>
             </div>
 
-            {/* GMFM Total */}
-            <div className="text-[10px]">
-              <strong className="block font-bold uppercase text-slate-900">GMFM</strong>
-              <p className="text-slate-800 font-mono bg-slate-50 p-1 border border-slate-200 text-center">
-                Skor Motorik Total: {evaluations[0]?.gmfm_score ? `${evaluations[0]?.gmfm_score}%` : (assessment.gmfm_total ? `${assessment.gmfm_total}%` : '-')}
-              </p>
-            </div>
+            {/* GMFM Total (hanya tampil bila terdapat data historis GMFM) */}
+            {(evaluations.some((ev) => ev.gmfm_score !== null && ev.gmfm_score !== undefined) || assessment.gmfm_total) && (
+              <div className="text-[10px]">
+                <strong className="block font-bold uppercase text-slate-900">GMFM</strong>
+                <p className="text-slate-800 font-mono bg-slate-50 p-1 border border-slate-200 text-center">
+                  Skor Motorik Total: {evaluations[0]?.gmfm_score ? `${evaluations[0]?.gmfm_score}%` : `${assessment.gmfm_total}%`}
+                </p>
+              </div>
+            )}
 
-            {/* GMFCS (Tepat di bawah GMFM) */}
-            <div className="text-[10px]">
-              <strong className="block font-bold uppercase text-slate-900">GMFCS</strong>
-              <p className="text-slate-800 font-mono bg-slate-50 p-1 border border-slate-200 text-center">
-                Tingkat Fungsional: {evaluations[0]?.gmfcs_level || assessment.gmfcs_level || '-'}
-              </p>
-            </div>
+            {/* GMFCS (hanya tampil bila terdapat data historis GMFCS) */}
+            {(evaluations.some((ev) => Boolean(ev.gmfcs_level)) || Boolean(assessment.gmfcs_level)) && (
+              <div className="text-[10px]">
+                <strong className="block font-bold uppercase text-slate-900">GMFCS</strong>
+                <p className="text-slate-800 font-mono bg-slate-50 p-1 border border-slate-200 text-center">
+                  Tingkat Fungsional: {evaluations[0]?.gmfcs_level || assessment.gmfcs_level}
+                </p>
+              </div>
+            )}
 
             {/* Tabel Ashworth Awal */}
             <div className="border border-black text-[9px]">
@@ -623,29 +630,31 @@ export default function TreatmentPlan({
             Evaluation
           </div>
 
-          {/* Ringkasan Skor Evaluasi Dinamis */}
-          <div className="p-2 border-b border-black grid grid-cols-2 divide-x divide-black bg-slate-50">
-            <div className="pr-2 space-y-0.5 text-center">
-              <strong className="block font-bold uppercase">GMFM Motorik</strong>
-              <p className="font-mono">
-                {evaluations.length > 0 ? (
-                  evaluations.map((ev, i) => `${ev.session_name || `T${i+1}`} = ${ev.gmfm_score ?? '-'}%`).join(' | ')
-                ) : (
-                  'Belum ada evaluasi berkala'
-                )}
-              </p>
+          {/* Ringkasan Skor Evaluasi Dinamis (hanya jika terdapat data historis GMFM/GMFCS) */}
+          {(evaluations.some((ev) => (ev.gmfm_score !== null && ev.gmfm_score !== undefined) || Boolean(ev.gmfcs_level)) || Boolean(assessment.gmfcs_level) || Boolean(assessment.gmfm_total)) && (
+            <div className="p-2 border-b border-black grid grid-cols-2 divide-x divide-black bg-slate-50">
+              <div className="pr-2 space-y-0.5 text-center">
+                <strong className="block font-bold uppercase">GMFM Motorik</strong>
+                <p className="font-mono">
+                  {evaluations.length > 0 ? (
+                    evaluations.map((ev, i) => `${ev.session_name || `T${i+1}`} = ${ev.gmfm_score ?? '-'}%`).join(' | ')
+                  ) : (
+                    'Belum ada evaluasi berkala'
+                  )}
+                </p>
+              </div>
+              <div className="pl-2 space-y-0.5 text-center">
+                <strong className="block font-bold uppercase">GMFCS</strong>
+                <p className="font-mono">
+                  {evaluations.length > 0 ? (
+                    evaluations.map((ev, i) => `${ev.session_name || `T${i+1}`} = ${ev.gmfcs_level || assessment.gmfcs_level || '-'}`).join(' | ')
+                  ) : (
+                    assessment.gmfcs_level || '-'
+                  )}
+                </p>
+              </div>
             </div>
-            <div className="pl-2 space-y-0.5 text-center">
-              <strong className="block font-bold uppercase">GMFCS</strong>
-              <p className="font-mono">
-                {evaluations.length > 0 ? (
-                  evaluations.map((ev, i) => `${ev.session_name || `T${i+1}`} = ${ev.gmfcs_level || assessment.gmfcs_level || '-'}`).join(' | ')
-                ) : (
-                  assessment.gmfcs_level || '-'
-                )}
-              </p>
-            </div>
-          </div>
+          )}
 
           {/* Dua Tabel Komparasi Presisi Berdampingan */}
           <div className="grid grid-cols-2 divide-x divide-black overflow-hidden">

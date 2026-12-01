@@ -10,6 +10,7 @@ use App\Models\Patient;
 use App\Models\PhysioAssessment;
 use App\Models\IcfReport;
 use App\Models\ProgressEvaluation;
+use App\Models\SpecialTest;
 use App\Models\User;
 use Illuminate\Http\Request;
 use App\Http\Requests\StoreAssessmentRequest;
@@ -44,12 +45,14 @@ Route::middleware('guest')->group(function () {
         ->name('login');
 
     Route::post('/login', [AuthController::class, 'login'])
+        ->middleware('throttle:10,1')
         ->name('login.attempt');
 
     Route::get('/register', [AuthController::class, 'showRegister'])
         ->name('register');
 
     Route::post('/register', [AuthController::class, 'register'])
+        ->middleware('throttle:10,1')
         ->name('register.store');
 
 });
@@ -75,20 +78,87 @@ Route::middleware([
     // DASHBOARD OVERVIEW
     // ------------------------------------------
 
-    Route::get('/dashboard', function () {
+    Route::get('/dashboard', function (Request $request) {
+        $user = $request->user();
+        $patientIds = Patient::accessibleBy($user)->pluck('id');
+
+        $regioLabels = collect(config('physio_tests.regios', []))->mapWithKeys(
+            fn ($cfg, $key) => [$key => $cfg['label'] ?? ucfirst(str_replace('_', ' ', (string) $key))]
+        );
+
+        $recentPatients = Patient::accessibleBy($user)
+            ->with('latestAssessment')
+            ->withCount('assessments')
+            ->latest()
+            ->limit(5)
+            ->get()
+            ->map(function ($p) {
+                $words = preg_split('/\s+/', trim((string) $p->name)) ?: [];
+                $initials = count($words) >= 2
+                    ? strtoupper(substr($words[0], 0, 1) . substr($words[1], 0, 1))
+                    : strtoupper(substr((string) $p->name, 0, 2));
+
+                return [
+                    'id'                => $p->id,
+                    'initials'          => $initials ?: 'PX',
+                    'name'              => $p->name,
+                    'no_rm'             => $p->no_rm ?? '-',
+                    'complaint'         => $p->medical_diagnosis
+                        ?? $p->latestAssessment?->keluhan_utama
+                        ?? 'Pemeriksaan Klinis',
+                    'assessments_count' => (int) $p->assessments_count,
+                    'created_at'        => $p->created_at?->format('Y-m-d') ?? '-',
+                ];
+            })
+            ->values();
+
+        $areaBreakdown = PhysioAssessment::whereIn('patient_id', $patientIds)
+            ->selectRaw('selected_regio, count(*) as total')
+            ->groupBy('selected_regio')
+            ->orderByDesc('total')
+            ->get()
+            ->map(function ($row) use ($regioLabels) {
+                $key = $row->selected_regio ?: 'lainnya';
+
+                return [
+                    'key'   => $key,
+                    'name'  => $regioLabels[$key] ?? ucfirst(str_replace('_', ' ', (string) $key)),
+                    'value' => (int) $row->total,
+                ];
+            })
+            ->values();
+
+        $startDate = now()->subDays(6)->startOfDay();
+        $rawDaily = PhysioAssessment::whereIn('patient_id', $patientIds)
+            ->where('created_at', '>=', $startDate)
+            ->get(['created_at'])
+            ->groupBy(fn ($a) => $a->created_at->format('Y-m-d'))
+            ->map->count();
+
+        $dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+        $weeklyActivity = collect(range(6, 0))->map(function ($daysAgo) use ($rawDaily, $dayNames) {
+            $date = now()->subDays($daysAgo);
+
+            return [
+                'day'   => $dayNames[$date->dayOfWeek],
+                'date'  => $date->format('d/m'),
+                'value' => (int) ($rawDaily[$date->format('Y-m-d')] ?? 0),
+            ];
+        })->values();
 
         return Inertia::render('Dashboard', [
-            'userName' => auth()->user()->name ?? 'Physio Pro',
-            'userRole' => auth()->user()->role ?? 'mahasiswa',
-
-            'stats' => [
-                'totalPatients'    => Patient::count(),
-                'assessments'      => PhysioAssessment::count(),
-                'exercisePrograms' => IcfReport::count(),
-                'generatedReports' => IcfReport::count(),
+            'userName' => $user->name ?? 'Physio Pro',
+            'userRole' => $user->role ?? 'mahasiswa',
+            'stats'    => [
+                'totalPatients'    => $patientIds->count(),
+                'assessments'      => PhysioAssessment::whereIn('patient_id', $patientIds)->count(),
+                'generatedReports' => IcfReport::whereIn('patient_id', $patientIds)->count(),
+                'evaluations'      => ProgressEvaluation::whereIn('patient_id', $patientIds)->count(),
             ],
+            'recentPatients' => $recentPatients,
+            'areaBreakdown'  => $areaBreakdown,
+            'weeklyActivity' => $weeklyActivity,
         ]);
-
     })->name('dashboard');
 
     // ------------------------------------------
@@ -297,10 +367,37 @@ Route::middleware([
             ->limit(100)
             ->get();
 
+        $areaMap = [
+            'cervical_spine'      => 'cervical',
+            'ankle'               => 'ankle_foot',
+            'wrist'               => 'wrist_hand',
+            'pediatric_full_body' => 'cervical',
+        ];
+        $rawArea = strtolower((string) $request->query('area', 'cervical'));
+        $normalizedArea = $areaMap[$rawArea] ?? $rawArea;
+        $allowedAreas = array_keys(config('physio_tests.regios', []));
+        if (! in_array($normalizedArea, $allowedAreas, true)) {
+            $normalizedArea = 'cervical';
+        }
+
+        $specialTestsCatalog = SpecialTest::orderBy('test_number')
+            ->get([
+                'id',
+                'test_number',
+                'regio_key',
+                'regio_label',
+                'suspected_condition',
+                'name',
+                'positive_criteria',
+                'procedure',
+                'is_red_flag',
+            ]);
+
         return Inertia::render('PhysioKit/Assessment', [
-            'area'       => $request->query('area', 'pediatric_full_body'),
-            'patient_id' => $request->query('patient_id', ''),
-            'patients'   => $patients,
+            'area'                => $normalizedArea,
+            'patient_id'          => $request->query('patient_id', ''),
+            'patients'            => $patients,
+            'specialTestsCatalog' => $specialTestsCatalog,
         ]);
 
     })->name('physio-kit.assessment');
@@ -393,23 +490,19 @@ Route::middleware([
             ? auth()->user()->load('supervisor')
             : null;
 
-        $practitioners = User::select(
-            'id',
-            'name',
-            'identifier_number',
-            'role'
-        )
+        $supervisorsList = User::where('role', 'supervisor')
+            ->select('id', 'name')
             ->orderBy('name')
             ->limit(100)
             ->get();
 
-        $supervisorsList = $practitioners
-            ->where('role', 'supervisor')
-            ->values();
-
-        $studentsList = $practitioners
-            ->where('role', 'mahasiswa')
-            ->values();
+        $studentsList = ($user && $user->role === 'supervisor')
+            ? $user->students()
+                ->select('id', 'name')
+                ->orderBy('name')
+                ->limit(100)
+                ->get()
+            : collect();
 
         return Inertia::render('PhysioKit/TreatmentPlan', [
 
@@ -488,18 +581,24 @@ Route::middleware([
     Route::post('/progress-tracking', function (Request $request) {
 
         $validated = $request->validate([
-
-            'patient_id' => ['required', 'exists:patients,id'],
-            'session_code' => ['nullable', 'string', 'max:20'],
-            'session_name' => ['nullable', 'string', 'max:20'],
-            'evaluation_date' => ['nullable', 'date', 'max:50'],
-            'pain_nrs' => ['required', 'array', 'max:20'],
-            'mmt_records' => ['nullable', 'array', 'max:100'],
-            'lgs_records' => ['nullable', 'array', 'max:100'],
-            'gmfm_score' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'ashworth_score' => ['nullable', 'string', 'max:50'],
-            'clinical_notes' => ['nullable', 'string', 'max:2000'],
-
+            'patient_id'      => ['required', 'exists:patients,id'],
+            'session_code'    => ['nullable', 'string', 'max:20'],
+            'session_name'    => ['nullable', 'string', 'max:20'],
+            'evaluation_date' => ['required', 'date', 'max:50'],
+            'pain_nrs'        => ['required', 'array', 'max:20'],
+            'mmt_records'     => ['nullable', 'array', 'max:100'],
+            'lgs_records'     => ['nullable', 'array', 'max:100'],
+            'gmfm_score'      => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'ashworth_score'  => ['nullable', 'string', 'max:50'],
+            'clinical_notes'  => ['required', 'string', 'min:5', 'max:2000'],
+        ], [
+            'patient_id.required'     => 'Pasien wajib dipilih.',
+            'evaluation_date.required'=> 'Tanggal evaluasi wajib diisi.',
+            'evaluation_date.date'    => 'Format tanggal evaluasi tidak valid.',
+            'clinical_notes.required' => 'Catatan klinis evaluasi wajib diisi.',
+            'clinical_notes.min'      => 'Catatan klinis minimal 5 karakter.',
+            'gmfm_score.min'          => 'Skor GMFM minimal 0%.',
+            'gmfm_score.max'          => 'Skor GMFM maksimal 100%.',
         ]);
 
         $patient = Patient::findOrFail($validated['patient_id']);
@@ -559,10 +658,6 @@ Route::middleware([
     ])
         ->where('session', '[a-f0-9]{64}')
         ->name('settings.sessions.destroy');
-
-    Route::get('/help-center', fn () =>
-        Inertia::render('HelpCenter')
-    )->name('help-center');
 
 
     // ------------------------------------------

@@ -50,8 +50,29 @@ class User extends Authenticatable
         return $this->hasOne(Profile::class);
     }
 
-        public function settings(): HasOne
+    public function settings(): HasOne
     {
         return $this->hasOne(UserSetting::class);
+    }
+
+    /** Sensor NIM/NIP menjadi format ter-mask (mis. 1971••••••••••2001). */
+    public static function maskIdentifier(?string $value): string
+    {
+        $clean = trim((string) $value);
+        $len = mb_strlen($clean);
+
+        if ($len === 0) {
+            return '';
+        }
+
+        if ($len <= 4) {
+            return str_repeat('•', $len);
+        }
+
+        if ($len <= 9) {
+            return mb_substr($clean, 0, 2) . str_repeat('•', $len - 4) . mb_substr($clean, -2);
+        }
+
+        return mb_substr($clean, 0, 4) . str_repeat('•', $len - 8) . mb_substr($clean, -4);
     }
 }
