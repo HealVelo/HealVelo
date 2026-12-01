@@ -67,35 +67,31 @@ class Profile extends Model
     }
 
     /**
-     * Kelengkapan profile: persentase + tiga butir yang tampil di kartu ringkasan.
-     * NIM/NIK dan pembimbing diambil dari tabel users (identifier_number, supervisor_id).
+     * Kelengkapan profile ringkas: identitas akun & kontak + kelengkapan khusus peran.
      */
     public function completeness(User $user): array
     {
         $items = [
-            'Data pribadi & foto' => filled($this->phone) && filled($this->city) && filled($this->avatar_path),
+            'Akun & pembimbing' => filled($user->name) && filled($user->identifier_number) && ($this->isStudent() ? filled($user->supervisor_id) : true),
+            'Kontak & domisili' => filled($this->phone) && filled($this->city),
         ];
 
         if ($this->isStudent()) {
             $s = $this->student;
-            $items['NIM & program studi'] = filled($user->identifier_number) && filled($s?->study_program);
-            $items['Pembimbing klinis terhubung'] = filled($user->supervisor_id);
+            $items['Data akademik & stase'] = filled($s?->university) && filled($s?->study_program) && filled($s?->current_rotation);
 
             $extra = [
-                filled($s?->university),
+                filled($this->avatar_path),
                 filled($s?->student_card_path),
-                filled($s?->current_rotation),
-                ! empty($s?->interests),
+                filled($s?->practice_site),
             ];
         } else {
             $c = $this->clinician;
-            $items['STR & SIP'] = filled($c?->str_number) && filled($c?->str_expires_at) && filled($c?->sip_number);
-            $items['Tanda tangan untuk laporan PDF'] = filled($this->signature_path);
+            $items['Kredensial STR & TTD laporan'] = filled($c?->str_number) && filled($this->signature_path);
 
             $extra = [
-                filled($c?->str_document_path),
-                filled($c?->education_institution),
-                ! empty($c?->specialties),
+                filled($this->avatar_path),
+                filled($c?->sip_number),
                 filled($this->clinic_name),
             ];
         }

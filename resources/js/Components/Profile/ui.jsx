@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { FileText, Upload } from 'lucide-react';
+import { ChevronDown, FileText, Upload } from 'lucide-react';
+import SearchableSelect from '@/Components/SearchableSelect';
 
-// Proyek ini tidak memakai Ziggy (route()), jadi URL ditulis langsung.
 export const PROFILE_URL = {
   page: '/profile',
   password: '/profile/password',
@@ -9,23 +9,27 @@ export const PROFILE_URL = {
   document: (type) => `/profile/documents/${type}`,
 };
 
-export const inputClass =
-  'h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 ' +
-  'placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25 ' +
-  'disabled:cursor-not-allowed disabled:opacity-60';
+export const inputBaseClass =
+  'h-10 w-full rounded-md border px-3 text-xs sm:text-sm outline-none transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500';
 
-const labelClass = 'text-xs font-semibold text-slate-600';
+export const inputStateClass = (hasError) =>
+  hasError
+    ? 'border-rose-500 bg-rose-50 text-slate-900 focus:border-rose-600 focus:ring-1 focus:ring-rose-600'
+    : 'border-slate-300 bg-white text-slate-900 focus:border-blue-600 focus:ring-1 focus:ring-blue-600';
+
+export const inputClass = `${inputBaseClass} ${inputStateClass(false)}`;
+
+const labelClass = 'text-xs font-semibold text-slate-700';
 
 const TONES = {
-  green: 'bg-emerald-100 text-emerald-700',
-  amber: 'bg-amber-100 text-amber-700',
-  violet: 'bg-violet-100 text-violet-700',
-  cyan: 'bg-cyan-100 text-cyan-700',
-  red: 'bg-red-100 text-red-700',
-  gray: 'bg-slate-100 text-slate-600',
+  green: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  amber: 'bg-amber-50 text-amber-700 border border-amber-200',
+  blue: 'bg-blue-50 text-blue-700 border border-blue-200',
+  cyan: 'bg-cyan-50 text-cyan-700 border border-cyan-200',
+  red: 'bg-rose-50 text-rose-700 border border-rose-200',
+  gray: 'bg-slate-100 text-slate-600 border border-slate-200',
 };
 
-/** URL sementara untuk pratinjau file yang baru dipilih. */
 export function useObjectUrl(file) {
   const [url, setUrl] = useState(null);
 
@@ -57,24 +61,23 @@ export function initials(name = '') {
 export function Pill({ tone = 'gray', className = '', children }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${TONES[tone] || TONES.gray} ${className}`}
     >
       {children}
     </span>
   );
 }
 
-export function Section({ title, description, badge, action, className = '', children }) {
+export function Section({ title, badge, action, className = '', children }) {
   return (
-    <section className={`flex flex-col gap-5 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm ${className}`}>
+    <section className={`flex flex-col gap-4 rounded-md border border-slate-200 bg-white p-5 ${className}`}>
       {(title || badge || action) && (
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-            {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          {title && <h2 className="text-sm font-bold text-slate-900">{title}</h2>}
+          <div className="flex items-center gap-2">
+            {badge}
+            {action}
           </div>
-          {badge}
-          {action}
         </div>
       )}
       {children}
@@ -86,16 +89,16 @@ export function FieldGrid({ children }) {
   return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
 }
 
-export function FieldWrap({ id, label, error, help, className = '', children }) {
+export function FieldWrap({ id, label, required = false, error, help, className = '', children }) {
   return (
-    <div className={`flex flex-col gap-1.5 ${className}`}>
+    <div className={`flex flex-col gap-1 ${className}`}>
       <label htmlFor={id} className={labelClass}>
-        {label}
+        {label} {required && <span className="text-rose-600 font-bold">*</span>}
       </label>
       {children}
-      {help && !error && <span className="text-xs text-slate-500">{help}</span>}
+      {help && !error && <span className="text-[11px] text-slate-500">{help}</span>}
       {error && (
-        <span role="alert" className="text-xs font-medium text-red-600">
+        <span role="alert" className="text-[11px] font-medium text-rose-600">
           {error}
         </span>
       )}
@@ -103,44 +106,96 @@ export function FieldWrap({ id, label, error, help, className = '', children }) 
   );
 }
 
-export function TextField({ label, error, help, className = '', ...props }) {
+export function TextField({ label, required = false, error, help, className = '', ...props }) {
   const id = useId();
   return (
-    <FieldWrap id={id} label={label} error={error} help={help} className={className}>
-      <input id={id} className={inputClass} aria-invalid={!!error} {...props} />
+    <FieldWrap id={id} label={label} required={required} error={error} help={help} className={className}>
+      <input
+        id={id}
+        required={required}
+        className={`${inputBaseClass} ${inputStateClass(Boolean(error))}`}
+        aria-invalid={Boolean(error)}
+        {...props}
+      />
     </FieldWrap>
   );
 }
 
-export function SelectField({ label, error, help, className = '', options, placeholder = 'Pilih', ...props }) {
+export function SelectField({
+  label,
+  required = false,
+  error,
+  help,
+  className = '',
+  options = [],
+  placeholder = 'Pilih',
+  value,
+  onChange,
+  onBlur,
+  ...props
+}) {
   const id = useId();
+
+  if (options.length > 3) {
+    return (
+      <SearchableSelect
+        id={id}
+        label={label}
+        required={required}
+        error={error}
+        help={help}
+        className={className}
+        options={options}
+        value={value}
+        placeholder={placeholder}
+        onChange={(nextVal) => onChange?.({ target: { value: nextVal } })}
+        onBlur={onBlur}
+      />
+    );
+  }
+
   return (
-    <FieldWrap id={id} label={label} error={error} help={help} className={className}>
-      <select id={id} className={inputClass} aria-invalid={!!error} {...props}>
-        <option value="">{placeholder}</option>
-        {options.map((o) => {
-          const value = typeof o === 'string' ? o : o.value;
-          const text = typeof o === 'string' ? o : o.label;
-          return (
-            <option key={value} value={value}>
-              {text}
-            </option>
-          );
-        })}
-      </select>
+    <FieldWrap id={id} label={label} required={required} error={error} help={help} className={className}>
+      <div className="relative flex items-center">
+        <select
+          id={id}
+          value={value}
+          onChange={onChange}
+          onBlur={onBlur}
+          required={required}
+          className={`${inputBaseClass} ${inputStateClass(Boolean(error))} appearance-none pr-8 cursor-pointer`}
+          aria-invalid={Boolean(error)}
+          {...props}
+        >
+          <option value="">{placeholder}</option>
+          {options.map((o) => {
+            const val = typeof o === 'string' ? o : o.value;
+            const text = typeof o === 'string' ? o : o.label;
+            return (
+              <option key={val} value={val}>
+                {text}
+              </option>
+            );
+          })}
+        </select>
+        <span className="pointer-events-none absolute right-2.5 flex h-5 w-5 items-center justify-center text-slate-400">
+          <ChevronDown size={14} aria-hidden="true" />
+        </span>
+      </div>
     </FieldWrap>
   );
 }
 
-export function TextAreaField({ label, error, help, className = '', ...props }) {
+export function TextAreaField({ label, required = false, error, help, className = '', ...props }) {
   const id = useId();
   return (
-    <FieldWrap id={id} label={label} error={error} help={help} className={className}>
+    <FieldWrap id={id} label={label} required={required} error={error} help={help} className={className}>
       <textarea
         id={id}
         rows={3}
-        className="w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm leading-relaxed text-slate-900 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/25"
-        aria-invalid={!!error}
+        required={required}
+        className={`w-full resize-y rounded-md border px-3 py-2 text-xs sm:text-sm outline-none transition-colors ${inputStateClass(Boolean(error))}`}
+        aria-invalid={Boolean(error)}
         {...props}
       />
     </FieldWrap>
@@ -157,11 +212,11 @@ export function Toggle({ checked, onChange, label, disabled = false }) {
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? 'bg-violet-600' : 'bg-slate-300'
+        checked ? 'bg-blue-600' : 'bg-slate-300'
       }`}
     >
       <span
-        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
           checked ? 'translate-x-5' : 'translate-x-0'
         }`}
       />
@@ -172,47 +227,15 @@ export function Toggle({ checked, onChange, label, disabled = false }) {
 export function ToggleRow({ title, description, ...toggleProps }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <div>
-        <div className="text-sm font-semibold text-slate-900">{title}</div>
-        {description && <div className="text-sm text-slate-500">{description}</div>}
+      <div className="min-w-0">
+        <div className="text-xs sm:text-sm font-semibold text-slate-900">{title}</div>
+        {description && <div className="text-[11px] text-slate-500">{description}</div>}
       </div>
       <Toggle label={title} {...toggleProps} />
     </div>
   );
 }
 
-export function ChipGroup({ options, value, onChange }) {
-  const toggle = (item) => onChange(value.includes(item) ? value.filter((v) => v !== item) : [...value, item]);
-
-  return (
-    <div className="flex flex-wrap gap-2.5">
-      {options.map((item) => {
-        const on = value.includes(item);
-        return (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={on}
-            onClick={() => toggle(item)}
-            className={`h-10 rounded-full border px-4 text-sm transition-colors ${
-              on
-                ? 'border-violet-200 bg-violet-100 font-semibold text-violet-700'
-                : 'border-slate-200 bg-white font-medium text-slate-600 hover:border-slate-300'
-            }`}
-          >
-            {item}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * Kotak unggah file.
- * variant="row"  : STR, KTM (ikon + nama file + tombol ganti)
- * variant="tile" : tanda tangan, logo (kotak putus-putus dengan pratinjau)
- */
 export function FileBox({
   label,
   hint,
@@ -242,25 +265,27 @@ export function FileBox({
   if (variant === 'tile') {
     const src = preview || existingUrl;
     return (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1">
         <span className={labelClass}>{label}</span>
         <button
           type="button"
           onClick={() => ref.current?.click()}
-          className="flex h-24 items-center justify-center gap-2 overflow-hidden rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-sm font-semibold text-violet-600 transition hover:border-violet-400"
+          className={`flex h-24 items-center justify-center gap-2 overflow-hidden rounded-md border-2 border-dashed bg-slate-50 text-xs font-semibold text-blue-600 transition hover:border-blue-500 ${
+            error ? 'border-rose-400 bg-rose-50' : 'border-slate-300'
+          }`}
         >
           {src ? (
-            <img src={src} alt={label} className="max-h-20 max-w-[80%] object-contain" />
+            <img src={src} alt={label} className="max-h-20 max-w-[85%] object-contain" />
           ) : (
-            <>
-              <Upload size={16} aria-hidden="true" />
-              {emptyText}
-            </>
+            <span className="flex items-center gap-2">
+              <Upload size={15} aria-hidden="true" />
+              <span>{emptyText}</span>
+            </span>
           )}
         </button>
         {input}
         {error && (
-          <span role="alert" className="text-xs font-medium text-red-600">
+          <span role="alert" className="text-[11px] font-medium text-rose-600">
             {error}
           </span>
         )}
@@ -271,20 +296,24 @@ export function FileBox({
   const name = file?.name ?? existingName;
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-4">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-100 text-violet-600">
-          <FileText size={22} aria-hidden="true" />
+    <div className="flex flex-col gap-1">
+      <div
+        className={`flex flex-wrap items-center gap-3 rounded-md border border-dashed bg-slate-50 px-4 py-3 ${
+          error ? 'border-rose-400 bg-rose-50' : 'border-slate-300'
+        }`}
+      >
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+          <FileText size={18} aria-hidden="true" />
         </div>
-        <div className="min-w-0 flex-1 basis-56">
-          <div className="truncate text-sm font-semibold text-slate-900">{name ?? label}</div>
-          <div className="text-xs text-slate-500">{hint}</div>
+        <div className="min-w-0 flex-1 basis-48">
+          <div className="truncate text-xs sm:text-sm font-semibold text-slate-900">{name ?? label}</div>
+          {hint && <div className="text-[11px] text-slate-500">{hint}</div>}
           {existingUrl && !file && (
             <a
               href={existingUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-xs font-semibold text-violet-600 underline"
+              className="text-[11px] font-semibold text-blue-600 hover:underline"
             >
               Lihat dokumen
             </a>
@@ -293,14 +322,14 @@ export function FileBox({
         <button
           type="button"
           onClick={() => ref.current?.click()}
-          className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          className="h-9 rounded-md border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
         >
-          {name ? 'Ganti dokumen' : 'Pilih file'}
+          {name ? 'Ganti' : 'Pilih File'}
         </button>
         {input}
       </div>
       {error && (
-        <span role="alert" className="text-xs font-medium text-red-600">
+        <span role="alert" className="text-[11px] font-medium text-rose-600">
           {error}
         </span>
       )}

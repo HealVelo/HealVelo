@@ -63,7 +63,7 @@ class StoreAssessmentRequest extends FormRequest
             'inspeksi_statis'           => ['nullable', 'string', 'max:1000'],
             'inspeksi_dinamis'          => ['nullable', 'string', 'max:1000'],
             'palpasi'                   => ['nullable', 'string', 'max:1000'],
-            'perkusi'                   => ['nullable', 'string', 'max:1000'],
+            'perkusi'                   => ['required', 'string', 'max:1000'],
 
             // Gerakan Dasar & Pengukuran Terstandar
             'gerak_aktif'               => ['nullable', 'array', 'max:100'],
@@ -76,6 +76,16 @@ class StoreAssessmentRequest extends FormRequest
             'gmfcs_level'               => ['nullable', 'string', 'max:50'],
             'gmfm_total'                => ['nullable', 'numeric', 'min:0', 'max:100'],
             'special_tests'             => ['nullable', 'array', 'max:100'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'patient_id.required'     => 'Pasien wajib dipilih sebelum menyimpan asesmen.',
+            'selected_regio.required' => 'Regio pemeriksaan wajib dipilih.',
+            'keluhan_utama.required'  => 'Keluhan utama wajib diisi.',
+            'perkusi.required'        => 'Pemeriksaan perkusi wajib diisi.',
         ];
     }
 }

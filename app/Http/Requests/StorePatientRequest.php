@@ -51,11 +51,20 @@ class StorePatientRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'name.regex'   => 'Nama lengkap hanya boleh berisi huruf dan tanda baca nama.',
-            'name.min'     => 'Nama lengkap minimal harus 3 karakter.',
-            'no_rm.unique' => 'Nomor Rekam Medis (No RM) ini sudah terdaftar pada pasien lain.',
-            'age.min'      => 'Umur tidak boleh bernilai negatif.',
-            'age.max'      => 'Umur tidak boleh melebihi 120 tahun.',
+            'name.required'             => 'Nama lengkap pasien wajib diisi.',
+            'name.regex'                => 'Nama lengkap hanya boleh berisi huruf dan tanda baca nama.',
+            'name.min'                  => 'Nama lengkap minimal harus 3 karakter.',
+            'name.max'                  => 'Nama lengkap maksimal 100 karakter.',
+            'no_rm.unique'              => 'Nomor Rekam Medis (No RM) ini sudah terdaftar pada pasien lain.',
+            'age.required'              => 'Umur pasien wajib diisi.',
+            'age.integer'               => 'Umur harus berupa angka.',
+            'age.min'                   => 'Umur tidak boleh bernilai negatif.',
+            'age.max'                   => 'Umur tidak boleh melebihi 120 tahun.',
+            'gender.required'           => 'Jenis kelamin wajib dipilih.',
+            'gender.in'                 => 'Jenis kelamin tidak valid.',
+            'occupation.required'       => 'Pekerjaan pasien wajib diisi.',
+            'clinical_attachment.mimes' => 'Berkas lampiran harus berformat PDF, JPG, atau PNG.',
+            'clinical_attachment.max'   => 'Ukuran berkas lampiran maksimal 5 MB.',
         ];
     }
 }

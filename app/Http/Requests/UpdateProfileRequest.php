@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class UpdateProfileRequest extends FormRequest
@@ -14,116 +15,130 @@ class UpdateProfileRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'name'              => strip_tags(trim((string) $this->input('name', ''))),
+            'email'             => Str::lower(trim((string) $this->input('email', ''))),
+            'identifier_number' => trim((string) $this->input('identifier_number', '')),
+            'title'             => $this->filled('title') ? strip_tags(trim((string) $this->input('title'))) : null,
+            'phone'             => $this->filled('phone') ? trim((string) $this->input('phone')) : null,
+            'city'              => $this->filled('city') ? strip_tags(trim((string) $this->input('city'))) : null,
+        ]);
+    }
+
     public function rules(): array
     {
-        // Tipe profile mengikuti users.role, bukan input dari browser.
-        $isStudent = $this->user()->role === 'mahasiswa';
-        $isClinician = ! $isStudent;
+        $user = $this->user();
+        $isStudent = $user->role === 'mahasiswa';
         $thisYear = now()->year;
+        $identifierChanged = $this->input('identifier_number') !== trim((string) ($user->identifier_number ?? ''));
 
         return [
-            // Umum
-            'name' => ['required', 'string', 'max:255'],
+            // Akun inti (sama dengan Register)
+            'name' => ['required', 'string', 'min:3', 'max:100', 'regex:/^[a-zA-Z\s.,\'-]+$/'],
             'email' => [
-                'required', 'string', 'lowercase', 'email', 'max:255',
-                Rule::unique(User::class)->ignore($this->user()->id),
+                'required',
+                'string',
+                'lowercase',
+                'email',
+                'max:255',
+                Rule::unique(User::class)->ignore($user->id),
             ],
-            // NIM (mahasiswa) / NIK-NIP (supervisor), disimpan di users.identifier_number
             'identifier_number' => [
-                Rule::requiredIf($isStudent), 'nullable', 'string', 'max:50',
-                Rule::unique(User::class, 'identifier_number')->ignore($this->user()->id),
+                'required',
+                'string',
+                'min:5',
+                'max:30',
+                'regex:/^[0-9a-zA-Z\/-]+$/',
+                Rule::unique(User::class, 'identifier_number')->ignore($user->id),
             ],
+            'identifier_password' => $identifierChanged
+                ? ['required', 'current_password']
+                : ['nullable', 'string'],
+            'supervisor_id' => [
+                Rule::requiredIf($isStudent),
+                'nullable',
+                Rule::exists('users', 'id')->where(fn ($query) => $query->where('role', 'supervisor')),
+            ],
+
+            // Kontak & foto
             'title' => ['nullable', 'string', 'max:60'],
             'phone' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+\-\s()]{8,30}$/'],
-            'birth_date' => ['nullable', 'date', 'before:today'],
-            'city' => ['nullable', 'string', 'max:100'],
-            'bio' => ['nullable', 'string', 'max:500'],
+            'city'  => ['nullable', 'string', 'max:100'],
             'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
 
-            // Preferensi
-            'locale' => ['required', Rule::in(['id', 'en'])],
-            'timezone' => ['required', 'timezone'],
-            'remind_notifications' => ['boolean'],
-
-            // Identitas laporan PDF
-            'report_name' => ['nullable', 'string', 'max:150'],
-            'clinic_name' => ['nullable', 'string', 'max:150'],
-            'clinic_address' => ['nullable', 'string', 'max:255'],
-            'signature' => ['nullable', 'image', 'mimes:png', 'max:1024'],
-            'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            // Identitas laporan PDF (opsional)
+            'report_name'       => ['nullable', 'string', 'max:150'],
+            'clinic_name'       => ['nullable', 'string', 'max:150'],
+            'clinic_address'    => ['nullable', 'string', 'max:255'],
+            'signature'         => ['nullable', 'image', 'mimes:png', 'max:1024'],
+            'logo'              => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'show_str_on_report' => ['boolean'],
 
-            // Fisioterapis klinis / supervisor
-            'str_number' => [Rule::requiredIf($isClinician), 'nullable', 'string', 'max:50'],
-            'str_expires_at' => [Rule::requiredIf($isClinician), 'nullable', 'date'],
-            'str_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
-            'sip_number' => ['nullable', 'string', 'max:60'],
-            'sip_location' => ['nullable', 'string', 'max:150'],
-            'education_level' => ['nullable', Rule::in(Profile::EDUCATION_LEVELS)],
-            'education_institution' => ['nullable', 'string', 'max:150'],
-            'graduation_year' => ['nullable', 'integer', 'between:1970,'.$thisYear],
-            'experience_years' => ['nullable', 'integer', 'between:0,60'],
-            'workplace' => ['nullable', 'string', 'max:150'],
-            'position' => ['nullable', 'string', 'max:100'],
-            'specialties' => ['nullable', 'array'],
-            'specialties.*' => ['string', Rule::in(Profile::SPECIALTIES)],
+            // Kredensial klinisi / supervisor (opsional)
+            'str_number'       => ['nullable', 'string', 'max:50'],
+            'str_expires_at'   => ['nullable', 'date'],
+            'str_document'     => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
+            'sip_number'       => ['nullable', 'string', 'max:60'],
+            'education_level'  => ['nullable', Rule::in(Profile::EDUCATION_LEVELS)],
+            'workplace'        => ['nullable', 'string', 'max:150'],
 
-            'certifications' => ['nullable', 'array', 'max:30'],
-            'certifications.*.id' => ['nullable', 'integer'],
-            'certifications.*.name' => ['required', 'string', 'max:150'],
-            'certifications.*.issuer' => ['nullable', 'string', 'max:150'],
-            'certifications.*.year' => ['nullable', 'integer', 'between:1990,'.($thisYear + 1)],
-            'certifications.*.expires_at' => ['nullable', 'date'],
-
-            // Mahasiswa
-            'university' => [Rule::requiredIf($isStudent), 'nullable', 'string', 'max:150'],
-            'study_program' => [Rule::requiredIf($isStudent), 'nullable', Rule::in(Profile::STUDY_PROGRAMS)],
-            'enrollment_year' => ['nullable', 'integer', 'between:2000,'.$thisYear],
-            'campus_email' => ['nullable', 'email', 'max:255'],
-            'academic_status' => ['nullable', 'string', 'max:80'],
-            'student_card' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
+            // Akademik & stase mahasiswa (opsional)
+            'university'       => ['nullable', 'string', 'max:150'],
+            'study_program'    => ['nullable', Rule::in(Profile::STUDY_PROGRAMS)],
+            'enrollment_year'  => ['nullable', 'integer', 'between:2000,'.$thisYear],
+            'student_card'     => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:2048'],
             'current_rotation' => ['nullable', 'string', 'max:150'],
-            'practice_site' => ['nullable', 'string', 'max:150'],
-            'rotation_start' => ['nullable', 'date'],
-            'rotation_end' => ['nullable', 'date', 'after_or_equal:rotation_start'],
-            'interests' => ['nullable', 'array'],
-            'interests.*' => ['string', Rule::in(Profile::SPECIALTIES)],
-            'supervisor_email' => ['nullable', 'email', 'max:255'],
-            'require_supervisor_approval' => ['boolean'],
+            'practice_site'    => ['nullable', 'string', 'max:150'],
         ];
     }
 
     public function attributes(): array
     {
         return [
-            'name' => 'nama lengkap',
-            'identifier_number' => 'NIM/NIK',
-            'phone' => 'nomor WhatsApp',
-            'birth_date' => 'tanggal lahir',
-            'city' => 'kota domisili',
-            'str_number' => 'nomor STR',
-            'str_expires_at' => 'masa berlaku STR',
-            'str_document' => 'dokumen STR',
-            'sip_number' => 'nomor SIP',
-            'university' => 'universitas',
-            'study_program' => 'program studi',
-            'enrollment_year' => 'tahun angkatan',
-            'campus_email' => 'email kampus',
-            'student_card' => 'KTM',
-            'supervisor_email' => 'email pembimbing',
-            'rotation_end' => 'akhir periode',
+            'name'                => 'Nama lengkap',
+            'email'               => 'Email',
+            'identifier_number'   => 'NIM/NIP',
+            'identifier_password' => 'Kata sandi konfirmasi',
+            'supervisor_id'       => 'Pembimbing klinis',
+            'phone'               => 'Nomor WhatsApp',
+            'city'                => 'Kota domisili',
+            'avatar'              => 'Foto profil',
+            'str_number'          => 'Nomor STR',
+            'str_expires_at'      => 'Masa berlaku STR',
+            'str_document'        => 'Dokumen STR',
+            'sip_number'          => 'Nomor SIP',
+            'education_level'     => 'Pendidikan terakhir',
+            'university'          => 'Universitas',
+            'study_program'       => 'Program studi',
+            'enrollment_year'     => 'Tahun angkatan',
+            'student_card'        => 'KTM',
+            'signature'           => 'Tanda tangan',
+            'logo'                => 'Logo klinik',
         ];
     }
 
     public function messages(): array
     {
         return [
-            'required' => ':attribute wajib diisi.',
-            'unique' => ':attribute sudah digunakan akun lain.',
-            'phone.regex' => 'Format nomor WhatsApp tidak valid.',
-            'rotation_end.after_or_equal' => 'Akhir periode tidak boleh sebelum tanggal mulai.',
-            'image' => ':attribute harus berupa gambar.',
-            'max.file' => ':attribute maksimal :max KB.',
+            'required'                               => ':attribute wajib diisi.',
+            'email'                                  => 'Format :attribute tidak valid.',
+            'unique'                                 => ':attribute sudah digunakan akun lain.',
+            'min'                                    => ':attribute minimal :min karakter.',
+            'max'                                    => ':attribute maksimal :max karakter.',
+            'max.file'                               => ':attribute maksimal :max KB.',
+            'name.regex'                             => 'Nama hanya boleh menggunakan huruf dan tanda baca gelar.',
+            'identifier_number.regex'                => 'Format NIM/NIP hanya boleh berisi huruf, angka, garis miring (/), atau tanda hubung (-).',
+            'identifier_password.required'           => 'Masukkan kata sandi saat ini untuk mengubah NIM/NIP.',
+            'identifier_password.current_password'   => 'Kata sandi konfirmasi tidak sesuai.',
+            'supervisor_id.required'                 => 'Mahasiswa wajib memilih pembimbing klinis.',
+            'supervisor_id.exists'                   => 'Pembimbing klinis yang dipilih tidak valid.',
+            'phone.regex'                            => 'Format nomor WhatsApp tidak valid (8–30 digit/simbol telepon).',
+            'enrollment_year.between'                => 'Tahun angkatan tidak valid.',
+            'enrollment_year.integer'                => 'Tahun angkatan harus berupa angka.',
+            'image'                                  => ':attribute harus berupa berkas gambar.',
+            'mimes'                                  => 'Format berkas :attribute tidak didukung.',
         ];
     }
 }

@@ -1,122 +1,163 @@
 import React, { useState } from 'react';
-import { useForm, Head } from '@inertiajs/react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useForm, Head, Link } from '@inertiajs/react';
+import { Activity, Eye, EyeOff } from 'lucide-react';
+import { validateEmail, validateRequired } from '@/utils/validation';
 
 export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
+  const [touched, setTouched] = useState({});
+  const [clientErrors, setClientErrors] = useState({});
 
-  const { data, setData, post, processing, errors } = useForm({
+  const { data, setData, post, processing, errors, clearErrors } = useForm({
     email: '',
     password: '',
     remember: false,
   });
 
+  const validateField = (field, value) => {
+    if (field === 'email') return validateEmail(value);
+    if (field === 'password') return validateRequired(value, 'Kata sandi');
+    return '';
+  };
+
+  const handleChange = (field, value) => {
+    setData(field, value);
+    clearErrors(field);
+    if (touched[field] || clientErrors[field]) {
+      setClientErrors((prev) => ({ ...prev, [field]: validateField(field, value) }));
+    }
+  };
+
+  const handleBlur = (field) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    setClientErrors((prev) => ({ ...prev, [field]: validateField(field, data[field]) }));
+  };
+
+  const emailError = clientErrors.email || errors.email;
+  const passwordError = clientErrors.password || errors.password;
+
   const handleSubmit = (e) => {
     e.preventDefault();
+    const nextErrors = {
+      email: validateField('email', data.email),
+      password: validateField('password', data.password),
+    };
+    setTouched({ email: true, password: true });
+    setClientErrors(nextErrors);
+
+    if (nextErrors.email || nextErrors.password) {
+      return;
+    }
+
     post('/login');
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans text-slate-800">
-      <Head title="Masuk" />
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans text-slate-900">
+      <Head title="Masuk - HealVelo" />
 
       <div className="w-full max-w-sm bg-white border border-slate-200 rounded-md p-6">
-        
-        {/* Header Bersih Tanpa List Biru */}
-        <div className="mb-5 pb-3 border-b border-slate-100">
-          <h1 className="text-lg font-bold text-slate-900">
-            Masuk Akun
-          </h1>
+        <div className="mb-5 pb-4 border-b border-slate-200 flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
+            <Activity size={18} strokeWidth={2.2} aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold text-slate-900">Masuk Akun</h1>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          
-          {/* Email */}
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Email
+            <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 mb-1">
+              Email <span className="text-rose-600 font-bold">*</span>
             </label>
             <input
+              id="login-email"
               type="email"
               value={data.email}
-              onChange={(e) => setData('email', e.target.value)}
+              onChange={(e) => handleChange('email', e.target.value)}
+              onBlur={() => handleBlur('email')}
               placeholder="nama@student.ums.ac.id"
-              required
+              autoComplete="email"
               autoFocus
-              className={`w-full px-3 py-2 border rounded outline-none transition-colors ${
-                errors.email ? 'border-rose-500 bg-rose-50/20' : 'border-slate-300 focus:border-slate-900 bg-white'
+              aria-invalid={Boolean(emailError)}
+              className={`w-full h-10 px-3 text-xs sm:text-sm border rounded-md outline-none transition-colors ${
+                emailError
+                  ? 'border-rose-500 bg-rose-50 focus:border-rose-600 focus:ring-1 focus:ring-rose-600'
+                  : 'border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
               }`}
             />
-            {errors.email && (
-              <span className="text-[11px] text-rose-600 mt-1 block">
-                {errors.email}
+            {emailError && (
+              <span role="alert" className="text-[11px] font-medium text-rose-600 mt-1 block">
+                {emailError}
               </span>
             )}
           </div>
 
-          {/* Kata Sandi dengan Ikon Mata */}
           <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Kata Sandi
+            <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 mb-1">
+              Kata Sandi <span className="text-rose-600 font-bold">*</span>
             </label>
-            <div className="relative">
+            <div className="relative flex items-center">
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 value={data.password}
-                onChange={(e) => setData('password', e.target.value)}
+                onChange={(e) => handleChange('password', e.target.value)}
+                onBlur={() => handleBlur('password')}
                 placeholder="Masukkan kata sandi"
-                required
-                className={`w-full pl-3 pr-9 py-2 border rounded outline-none transition-colors ${
-                  errors.password ? 'border-rose-500 bg-rose-50/20' : 'border-slate-300 focus:border-slate-900 bg-white'
+                autoComplete="current-password"
+                aria-invalid={Boolean(passwordError)}
+                className={`w-full h-10 pl-3 pr-10 text-xs sm:text-sm border rounded-md outline-none transition-colors ${
+                  passwordError
+                    ? 'border-rose-500 bg-rose-50 focus:border-rose-600 focus:ring-1 focus:ring-rose-600'
+                    : 'border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600'
                 }`}
               />
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 p-0.5"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-1.5 flex h-8 w-8 items-center justify-center rounded text-slate-400 hover:text-slate-700"
                 tabIndex={-1}
-                aria-label="Toggle password"
+                aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
               >
-                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
             </div>
-            {errors.password && (
-              <span className="text-[11px] text-rose-600 mt-1 block">
-                {errors.password}
+            {passwordError && (
+              <span role="alert" className="text-[11px] font-medium text-rose-600 mt-1 block">
+                {passwordError}
               </span>
             )}
           </div>
 
-          {/* Ingat Sesi Saya */}
-          <div className="flex items-center text-xs pt-0.5">
-            <label className="flex items-center gap-2 cursor-pointer select-none text-slate-600">
+          <div className="flex items-center pt-0.5">
+            <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600">
               <input
                 type="checkbox"
                 checked={data.remember}
                 onChange={(e) => setData('remember', e.target.checked)}
-                className="rounded border-slate-300 text-slate-900 focus:ring-0 h-4 w-4"
+                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
               />
               <span>Ingat sesi saya</span>
             </label>
           </div>
 
-          {/* Tombol Masuk */}
           <button
             type="submit"
             disabled={processing}
-            className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 active:bg-black text-white font-medium rounded transition-colors disabled:opacity-50"
+            className="w-full h-10 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-50"
           >
             {processing ? 'Memverifikasi...' : 'Masuk'}
           </button>
         </form>
 
-        <div className="mt-4 pt-3 border-t border-slate-100 text-center text-xs text-slate-500">
+        <div className="mt-5 pt-4 border-t border-slate-200 text-center text-xs text-slate-500">
           Belum punya akun?{' '}
-          <a href="/register" className="font-semibold text-slate-900 hover:underline">
+          <Link href="/register" className="font-semibold text-blue-600 hover:underline">
             Daftar
-          </a>
+          </Link>
         </div>
-
       </div>
     </div>
   );

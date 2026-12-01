@@ -74,7 +74,7 @@ class AuthController extends Controller
         }
 
         $supervisors = User::where('role', 'supervisor')
-            ->select('id', 'name', 'identifier_number')
+            ->select('id', 'name')
             ->orderBy('name')
             ->get();
 
@@ -85,11 +85,24 @@ class AuthController extends Controller
 
     public function register(Request $request)
     {
+        $request->merge([
+            'name'              => strip_tags(trim((string) $request->input('name', ''))),
+            'email'             => Str::lower(trim((string) $request->input('email', ''))),
+            'identifier_number' => trim((string) $request->input('identifier_number', '')),
+        ]);
+
         $validated = $request->validate([
             'name'              => ['required', 'string', 'min:3', 'max:100', 'regex:/^[a-zA-Z\s.,\'-]+$/'],
             'email'             => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'role'              => ['required', 'in:mahasiswa,supervisor'],
-            'identifier_number' => ['required', 'string', 'max:30', 'regex:/^[0-9a-zA-Z\/-]+$/'],
+            'identifier_number' => [
+                'required',
+                'string',
+                'min:5',
+                'max:30',
+                'regex:/^[0-9a-zA-Z\/-]+$/',
+                Rule::unique('users', 'identifier_number'),
+            ],
             'supervisor_id'     => [
                 'nullable',
                 Rule::exists('users', 'id')->where(fn ($query) => $query->where('role', 'supervisor')),
@@ -100,14 +113,22 @@ class AuthController extends Controller
                 Password::min(8)
                     ->letters()
                     ->mixedCase()
-                    ->numbers()
+                    ->numbers(),
             ],
         ], [
+            'name.required'              => 'Nama lengkap wajib diisi.',
+            'name.min'                   => 'Nama lengkap minimal 3 karakter.',
             'name.regex'                 => 'Nama hanya boleh menggunakan huruf dan tanda baca gelar.',
+            'email.required'             => 'Email wajib diisi.',
+            'email.email'                => 'Format email tidak valid.',
             'email.unique'               => 'Alamat email ini sudah terdaftar di sistem.',
-            'identifier_number.required' => 'Nomor induk (NIM/NIK) wajib diisi.',
-            'identifier_number.regex'    => 'Format nomor induk hanya boleh berupa angka dan huruf.',
+            'identifier_number.required' => 'Nomor induk (NIM/NIP) wajib diisi.',
+            'identifier_number.min'      => 'Nomor induk minimal 5 karakter.',
+            'identifier_number.max'      => 'Nomor induk maksimal 30 karakter.',
+            'identifier_number.regex'    => 'Format nomor induk hanya boleh berupa huruf, angka, garis miring (/), atau tanda hubung (-).',
+            'identifier_number.unique'   => 'Nomor induk (NIM/NIP) ini sudah terdaftar pada akun lain.',
             'supervisor_id.exists'       => 'Dosen pembimbing klinis yang dipilih tidak valid.',
+            'password.required'          => 'Kata sandi wajib diisi.',
             'password.min'               => 'Kata sandi minimal 8 karakter dengan kombinasi huruf besar, huruf kecil, dan angka.',
             'password.confirmed'         => 'Konfirmasi kata sandi tidak sesuai.',
         ]);
@@ -119,10 +140,10 @@ class AuthController extends Controller
         }
 
         $user = User::create([
-            'name'              => strip_tags(trim($validated['name'])),
-            'email'             => Str::lower(trim($validated['email'])),
+            'name'              => $validated['name'],
+            'email'             => $validated['email'],
             'role'              => $validated['role'],
-            'identifier_number' => trim($validated['identifier_number']),
+            'identifier_number' => $validated['identifier_number'],
             'supervisor_id'     => $validated['role'] === 'mahasiswa' ? $validated['supervisor_id'] : null,
             'password'          => Hash::make($validated['password']),
         ]);
