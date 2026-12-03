@@ -230,11 +230,11 @@ export default function Assessment({ area = 'cervical', patient_id = '', patient
 
     // SENSIBILITAS
     sensibilitas_records: {
-      Visual: 'Normal',
-      Auditory: 'Normal',
-      Vestibular: 'Normal',
-      Tactile: 'Normal',
-      Proprioceptive: 'Normal',
+      Visual: '',
+      Auditory: '',
+      Vestibular: '',
+      Tactile: '',
+      Proprioceptive: '',
     },
 
     // SPECIAL TESTS
