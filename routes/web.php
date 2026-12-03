@@ -26,13 +26,13 @@ use App\Http\Controllers\DeviceController;
 |--------------------------------------------------------------------------
 */
 
-// Redirect root ke dashboard (jika login) atau login (jika guest)
+// Halaman publik EasyFisio; pengguna yang sudah masuk tetap diarahkan ke halaman awalnya.
 Route::get('/', function () {
-    return redirect()->route(
-        auth()->check()
-            ? UserSetting::forUser(auth()->user())->landing_page
-            : 'dashboard'
-    );
+    if (auth()->check()) {
+        return redirect()->route(UserSetting::forUser(auth()->user())->landing_page);
+    }
+
+    return Inertia::render('Welcome');
 });
 
 // ==========================================
