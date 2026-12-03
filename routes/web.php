@@ -420,6 +420,10 @@ Route::middleware([
 
                 'patient_id' => $assessment->patient_id,
                 'assessment_id' => $assessment->id,
+                'clinical_summary' => $aiOutput['clinical_summary'] ?? null,
+                'clinical_findings' => $aiOutput['clinical_findings'] ?? [],
+                'model_version' => $aiOutput['model_version'] ?? null,
+                'model_explanation' => $aiOutput['model_explanation'] ?? null,
 
                 'body_structure' => $aiOutput['body_structure'] ?? [],
                 'body_function' => $aiOutput['body_function'] ?? [],
@@ -452,17 +456,21 @@ Route::middleware([
                 ])
                 ->with(
                     'success',
-                    'Evaluasi klinis berhasil dianalisis oleh AI.'
+                    'Analisis model klinis selesai. Tinjau kembali temuan sebelum menetapkan diagnosis atau rencana terapi.'
                 );
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+
+            \Illuminate\Support\Facades\Log::error('Physio assessment analysis failed.', [
+                'assessment_id' => $assessment->id,
+                'exception' => $e,
+            ]);
 
             return redirect()
                 ->route('patients.show', $assessment->patient_id)
                 ->with(
                     'warning',
-                    'Assessment tersimpan, namun pemrosesan AI gagal: '
-                    . $e->getMessage()
+                    'Assessment tersimpan, namun analisis model gagal. Silakan periksa log aplikasi atau coba kembali.'
                 );
 
         }

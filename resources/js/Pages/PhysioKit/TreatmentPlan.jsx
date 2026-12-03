@@ -106,9 +106,7 @@ export default function TreatmentPlan({
   const [studentNim, setStudentNim] = useState(defaultStudentNim);
 
   // Catatan klinis terapis
-  const [physioNotes, setPhysioNotes] = useState(
-    'Pasien kooperatif selama intervensi. Program latihan stabilitas sendi dan edukasi postur mandiri dianjurkan dilanjutkan secara teratur di rumah.'
-  );
+  const [physioNotes, setPhysioNotes] = useState('');
   const [isEditingSignatures, setIsEditingSignatures] = useState(false);
 
   const handleSupervisorChange = (inputVal) => {
@@ -273,6 +271,31 @@ export default function TreatmentPlan({
             <p><strong>Date:</strong> {todayFormatted}</p>
           </div>
         </div>
+
+        {report.clinical_summary && (
+          <section className="border-x border-b border-black bg-slate-50 p-2.5 space-y-1.5">
+            <strong className="block uppercase text-[10px]">Ringkasan Analisis Model</strong>
+            <p>{report.clinical_summary}</p>
+            {Array.isArray(report.clinical_findings) && report.clinical_findings.length > 0 && (
+              <ul className="list-disc pl-4 space-y-0.5">
+                {report.clinical_findings.map((finding, index) => (
+                  <li key={index}>
+                    <strong>{finding.title || 'Temuan'}:</strong> {finding.observation || '-'}
+                    {Array.isArray(finding.evidence) && finding.evidence.length > 0 && (
+                      <span> Bukti: {finding.evidence.join('; ')}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {report.model_explanation && (
+              <p className="text-[9px] text-slate-600">{report.model_explanation}</p>
+            )}
+            {report.model_version && (
+              <p className="text-[9px] text-slate-500">Versi model: {report.model_version}</p>
+            )}
+          </section>
+        )}
 
         {/* 2. SUBJECTIVE (S) & OBJECTIVE (O) DENGAN PANAH DUA ARAH DI TENGAH */}
         <div className="border-x border-b border-black grid grid-cols-12 relative">
@@ -533,7 +556,7 @@ export default function TreatmentPlan({
                   </p>
                 ))
               ) : (
-                <p className="mt-0.5">• Hambatan dalam partisipasi sosial lingkungan sekolah atau kerja.</p>
+                <p className="mt-0.5 text-slate-500 italic">Data partisipasi belum dicatat.</p>
               )}
             </div>
           </div>
@@ -550,7 +573,7 @@ export default function TreatmentPlan({
                 <p key={idx}>• {renderIcfText(item)}</p>
               ))
             ) : (
-              <p>• Usia {patient.age || '-'} tahun, kooperatif dan termotivasi untuk pulih.</p>
+              <p className="text-slate-500 italic">Data personal belum dicatat.</p>
             )}
           </div>
 
@@ -563,7 +586,7 @@ export default function TreatmentPlan({
                 <p key={idx}>• {renderIcfText(item)}</p>
               ))
             ) : (
-              <p>• Dukungan keluarga dan lingkungan tempat tinggal kondusif.</p>
+              <p className="text-slate-500 italic">Data lingkungan belum dicatat.</p>
             )}
           </div>
         </div>
@@ -582,7 +605,7 @@ export default function TreatmentPlan({
               {report.short_term_goals && report.short_term_goals.length > 0 ? (
                 report.short_term_goals.map((g, i) => <p key={i}>• {renderIcfText(g)}</p>)
               ) : (
-                <p>• Menurunkan intensitas nyeri dan spasme otot.</p>
+                <p className="text-slate-500 italic">Belum ditetapkan oleh fisioterapis.</p>
               )}
             </div>
 
@@ -593,7 +616,7 @@ export default function TreatmentPlan({
               {report.long_term_goals && report.long_term_goals.length > 0 ? (
                 report.long_term_goals.map((g, i) => <p key={i}>• {renderIcfText(g)}</p>)
               ) : (
-                <p>• Mengembalikan kemandirian fungsional aktivitas sehari-hari.</p>
+                <p className="text-slate-500 italic">Belum ditetapkan oleh fisioterapis.</p>
               )}
             </div>
           </div>

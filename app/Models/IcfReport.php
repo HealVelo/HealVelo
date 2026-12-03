@@ -21,6 +21,7 @@ class IcfReport extends Model
         'short_term_goals'         => 'array',
         'long_term_goals'          => 'array',
         'interventions_fitt'       => 'array',
+        'clinical_findings'        => 'array',
     ];
 
     public function patient(): BelongsTo
