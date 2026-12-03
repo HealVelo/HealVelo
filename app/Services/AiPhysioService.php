@@ -57,10 +57,6 @@ class AiPhysioService
             'label' => 'Ankle & foot',
             'priority' => ['movement', 'range_of_motion', 'special_test', 'pain', 'strength', 'sensory', 'physical', 'history', 'vitals'],
         ],
-        'pediatric_full_body' => [
-            'label' => 'Pediatrik / seluruh tubuh',
-            'priority' => ['tone', 'movement', 'function', 'range_of_motion', 'sensory', 'pain', 'strength', 'physical', 'history', 'vitals'],
-        ],
     ];
 
     public function generateIcfAnalysis(PhysioAssessment $assessment): array
@@ -70,7 +66,7 @@ class AiPhysioService
         $regionKey = (string) ($assessment->selected_regio ?: 'unknown');
         $profile = self::PROFILES[$regionKey] ?? [
             'label' => ucfirst(str_replace('_', ' ', $regionKey)),
-            'priority' => ['pain', 'movement', 'strength', 'special_test', 'sensory', 'function'],
+            'priority' => ['pain', 'movement', 'strength', 'special_test', 'sensory', 'physical', 'history', 'vitals'],
         ];
         $findings = $this->collectFindings($assessment);
         $priority = array_flip($profile['priority']);
@@ -84,7 +80,7 @@ class AiPhysioService
             'name' => $finding['title'],
             'desc' => $finding['observation'],
         ], array_filter($findings, static fn (array $finding): bool => in_array($finding['domain'], [
-            'pain', 'movement', 'range_of_motion', 'strength', 'special_test', 'sensory', 'tone',
+            'pain', 'movement', 'range_of_motion', 'strength', 'special_test', 'sensory',
         ], true)));
 
         $personalFactors = [];
@@ -181,12 +177,12 @@ class AiPhysioService
             );
         }
 
-        $testEvidence = $this->collectPositiveTests($assessment->special_tests ?? []);
+        $testEvidence = $this->collectSpecialTestEvidence($assessment->special_tests ?? []);
         if ($testEvidence !== []) {
             $findings[] = $this->finding(
                 'special_test',
-                'Special tests',
-                'Tes berikut ditandai positif pada formulir. Hasil tidak digunakan sendiri untuk menetapkan diagnosis.',
+                'Hasil special tests',
+                'Hasil positif dan negatif yang dicatat pemeriksa dirangkum. Hasil negatif tidak dengan sendirinya menyingkirkan kondisi.',
                 $testEvidence,
                 'observasi'
             );
@@ -199,34 +195,6 @@ class AiPhysioService
                 'Pemeriksaan sensori',
                 'Ada catatan sensori yang diisi selain Normal; pilihan kosong diperlakukan sebagai belum diperiksa.',
                 $sensoryEvidence,
-                'observasi'
-            );
-        }
-
-        $toneEvidence = $this->collectToneEvidence($assessment->special_tests ?? [], $assessment->gerak_pasif ?? []);
-        if ($toneEvidence !== []) {
-            $findings[] = $this->finding(
-                'tone',
-                'Tonus / respons neurologis',
-                'Nama tes atau catatan end-feel terkait tonus tercatat pada pemeriksaan.',
-                $toneEvidence,
-                'observasi'
-            );
-        }
-
-        if ($assessment->selected_regio === 'pediatric_full_body' && ($assessment->gmfcs_level || $assessment->gmfm_total !== null)) {
-            $functionEvidence = [];
-            if ($assessment->gmfcs_level) {
-                $functionEvidence[] = 'GMFCS: ' . $assessment->gmfcs_level;
-            }
-            if ($assessment->gmfm_total !== null) {
-                $functionEvidence[] = 'GMFM: ' . $assessment->gmfm_total . '%';
-            }
-            $findings[] = $this->finding(
-                'function',
-                'Pengukuran fungsi pediatrik',
-                'Skor dicatat sebagai baseline; interpretasi perubahan memerlukan evaluasi berulang.',
-                $functionEvidence,
                 'observasi'
             );
         }
@@ -392,15 +360,17 @@ class AiPhysioService
         return $evidence;
     }
 
-    private function collectPositiveTests(array $tests): array
+    private function collectSpecialTestEvidence(array $tests): array
     {
         $evidence = [];
         foreach ($tests as $test) {
             $name = trim((string) ($test['name'] ?? ''));
             $result = trim((string) ($test['result'] ?? ''));
-            if ($name !== '' && preg_match('/positif|positive|\(\s*\+\s*\)/i', $result)) {
+            $isPositive = preg_match('/^(positif|positive)(\b|\s|\()/i', $result) === 1;
+            $isNegative = preg_match('/^(negatif|negative)(\b|\s|\()/i', $result) === 1;
+            if ($name !== '' && ($isPositive || $isNegative)) {
                 $notes = trim((string) ($test['notes'] ?? ''));
-                $redFlag = ! empty($test['is_red_flag']) ? ' [tes red flag]' : '';
+                $redFlag = $isPositive && ! empty($test['is_red_flag']) ? ' [red flag positif]' : '';
                 $evidence[] = $name . ': ' . $result . $redFlag . ($notes !== '' ? ' — ' . $notes : '');
             }
         }
@@ -419,28 +389,6 @@ class AiPhysioService
         }
 
         return $evidence;
-    }
-
-    private function collectToneEvidence(array $tests, array $passiveRows): array
-    {
-        $evidence = [];
-        foreach ($tests as $test) {
-            $name = trim((string) ($test['name'] ?? ''));
-            $result = trim((string) ($test['result'] ?? ''));
-            if ($name !== '' && preg_match('/ashworth|clonus|tonus|tone/i', $name)) {
-                $evidence[] = $name . ($result !== '' ? ': ' . $result : '');
-            }
-        }
-        foreach ($passiveRows as $row) {
-            foreach (['endfeel_dex' => 'dextra', 'endfeel_sin' => 'sinistra'] as $key => $side) {
-                $value = trim((string) ($row[$key] ?? ''));
-                if ($value !== '' && preg_match('/spastic|catch|clonus|tonus/i', $value)) {
-                    $evidence[] = trim((string) ($row['gerakan'] ?? 'Gerakan')) . ' ' . $side . ': ' . $value;
-                }
-            }
-        }
-
-        return array_values(array_unique($evidence));
     }
 
     private function finding(string $domain, string $title, string $observation, array $evidence, string $type): array
@@ -466,7 +414,7 @@ class AiPhysioService
             $patterns = [];
             $hasPositiveRedFlag = collect($findings)
                 ->flatMap(static fn (array $finding): array => $finding['evidence'])
-                ->contains(static fn (string $evidence): bool => str_contains($evidence, '[tes red flag]'));
+                ->contains(static fn (string $evidence): bool => str_contains($evidence, '[red flag positif]'));
             if ($hasPositiveRedFlag) {
                 $parts[] = 'Perhatian klinis: tes yang ditandai red flag tercatat positif; temuan perlu ditinjau langsung dan ditindaklanjuti sesuai protokol klinis.';
             }
@@ -476,10 +424,6 @@ class AiPhysioService
             if (in_array('strength', $patternDomains, true) && (in_array('movement', $patternDomains, true) || in_array('range_of_motion', $domains, true))) {
                 $patterns[] = 'Skor MMT di bawah 5 tercatat bersama catatan gerak atau ROM; periksa apakah keduanya berkaitan dengan aktivitas yang dikeluhkan.';
             }
-            if (in_array('tone', $domains, true) && in_array('function', $domains, true)) {
-                $patterns[] = 'Catatan tonus atau respons neurologis tersedia bersama ukuran fungsi pediatrik; tinjau keduanya dalam konteks perkembangan dan evaluasi berulang.';
-            }
-
             if ($patterns !== []) {
                 $parts[] = 'Kesimpulan pola awal: ' . implode(' ', $patterns);
             } else {
@@ -509,8 +453,6 @@ class AiPhysioService
             'strength' => 'skor MMT',
             'special_test' => 'special tests',
             'sensory' => 'sensori',
-            'tone' => 'tonus',
-            'function' => 'pengukuran fungsi',
             'vitals' => 'tanda vital',
             'physical' => 'pemeriksaan fisik umum',
             'history' => 'anamnesis dan riwayat',
