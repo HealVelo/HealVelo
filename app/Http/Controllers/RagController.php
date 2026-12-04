@@ -173,6 +173,10 @@ class RagController extends Controller
             'custom_instructions' => ['nullable', 'string', 'max:6000'],
             'abbreviations' => ['nullable', 'string', 'max:12000'],
         ]);
+        // Laravel converts empty textarea values to null, while the Python
+        // settings schema expects strings for these optional text fields.
+        $validated['custom_instructions'] = $validated['custom_instructions'] ?? '';
+        $validated['abbreviations'] = $validated['abbreviations'] ?? '';
 
         if (! $this->serviceConfigured()) {
             return back()->with('warning', 'Layanan RAG belum dikonfigurasi pada server.');
@@ -183,7 +187,7 @@ class RagController extends Controller
             if ($response->successful()) {
                 return back()->with('success', 'Personalisasi EasyFisio AI Assistant berhasil disimpan.');
             }
-            return back()->with('warning', $response->json('detail', 'Pengaturan chatbot tidak dapat disimpan.'));
+            return back()->with('warning', $this->upstreamMessage($response, 'Pengaturan chatbot tidak dapat disimpan.'));
         } catch (Throwable $exception) {
             Log::warning('RAG personalization update failed.', [
                 'user_id' => $request->user()->id,
@@ -267,7 +271,7 @@ class RagController extends Controller
             if ($response->successful()) {
                 return back()->with('success', 'Kategori dihapus. Dokumen di dalamnya tetap tersimpan tanpa kategori.');
             }
-            return back()->with('warning', $response->json('detail', 'Kategori tidak dapat dihapus.'));
+            return back()->with('warning', $this->upstreamMessage($response, 'Kategori tidak dapat dihapus.'));
         } catch (Throwable $exception) {
             Log::warning('RAG category removal failed.', ['user_id' => $request->user()->id, 'exception' => $exception]);
             return back()->with('warning', 'Layanan RAG belum dapat dihubungi.');
@@ -284,7 +288,7 @@ class RagController extends Controller
             if ($response->successful()) {
                 return back()->with('success', $success);
             }
-            return back()->with('warning', $response->json('detail', 'Kategori tidak dapat disimpan.'));
+            return back()->with('warning', $this->upstreamMessage($response, 'Kategori tidak dapat disimpan.'));
         } catch (Throwable $exception) {
             Log::warning('RAG category update failed.', ['user_id' => $request->user()->id, 'exception' => $exception]);
             return back()->with('warning', 'Layanan RAG belum dapat dihubungi.');
@@ -321,11 +325,11 @@ class RagController extends Controller
                 ], fn ($value) => $value !== null));
 
             if ($response->status() === 409) {
-                return back()->with('warning', $response->json('detail', 'Dokumen yang sama sudah pernah diunggah.'));
+                return back()->with('warning', $this->upstreamMessage($response, 'Dokumen yang sama sudah pernah diunggah.'));
             }
 
             if (! $response->successful()) {
-                return back()->with('warning', $response->json('detail', 'Dokumen tidak dapat diproses oleh layanan RAG.'));
+                return back()->with('warning', $this->upstreamMessage($response, 'Dokumen tidak dapat diproses oleh layanan RAG.'));
             }
 
             return back()->with('success', 'Dokumen diterima. Proses ekstraksi teks dan embedding berjalan di latar belakang.');
@@ -381,7 +385,7 @@ class RagController extends Controller
             if ($response->successful()) {
                 return back()->with('success', 'Kategori dokumen berhasil diperbarui.');
             }
-            return back()->with('warning', $response->json('detail', 'Kategori dokumen tidak dapat diperbarui.'));
+            return back()->with('warning', $this->upstreamMessage($response, 'Kategori dokumen tidak dapat diperbarui.'));
         } catch (Throwable $exception) {
             Log::warning('RAG document category update failed.', [
                 'user_id' => $request->user()->id,
@@ -399,6 +403,37 @@ class RagController extends Controller
             403,
             'Hanya admin atau supervisor yang dapat mengakses pengelolaan chatbot.'
         );
+    }
+
+    private function upstreamMessage(\Illuminate\Http\Client\Response $response, string $fallback): string
+    {
+        $detail = $response->json('detail');
+        if (is_string($detail) && trim($detail) !== '') {
+            return trim($detail);
+        }
+
+        if (is_array($detail)) {
+            $messages = collect($detail)->map(function ($item) {
+                if (is_string($item)) {
+                    return trim($item);
+                }
+                if (! is_array($item) || ! is_string($item['msg'] ?? null)) {
+                    return null;
+                }
+
+                $location = is_array($item['loc'] ?? null)
+                    ? collect($item['loc'])->filter(fn ($part) => is_string($part) && $part !== 'body')->implode('.')
+                    : '';
+
+                return ($location !== '' ? $location . ': ' : '') . $item['msg'];
+            })->filter(fn ($message) => is_string($message) && trim($message) !== '')->implode(' ');
+
+            if ($messages !== '') {
+                return $messages;
+            }
+        }
+
+        return $fallback;
     }
 
     private function serviceConfigured(): bool

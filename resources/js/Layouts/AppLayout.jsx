@@ -3,6 +3,20 @@ import { Head, usePage } from '@inertiajs/react';
 import Navbar from '@/Components/Navbar';
 import { CheckCircle2, AlertTriangle, X } from 'lucide-react';
 
+function displayMessage(value) {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === 'string' ? item : item?.msg || item?.message))
+      .filter((item) => typeof item === 'string' && item.trim())
+      .join(' ');
+  }
+  if (value && typeof value === 'object') {
+    return value.message || value.msg || 'Terjadi kesalahan saat memproses permintaan.';
+  }
+  return null;
+}
+
 export default function AppLayout({ title, children }) {
   const { flash } = usePage().props;
   const [dismissed, setDismissed] = useState(false);
@@ -11,7 +25,7 @@ export default function AppLayout({ title, children }) {
     setDismissed(false);
   }, [flash?.success, flash?.warning, flash?.error]);
 
-  const activeMessage = !dismissed ? (flash?.success || flash?.warning || flash?.error) : null;
+  const activeMessage = !dismissed ? displayMessage(flash?.success || flash?.warning || flash?.error) : null;
   const isWarning = Boolean(flash?.warning || flash?.error);
 
   return (
