@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Link, usePage, router } from '@inertiajs/react';
 import {
   LayoutGrid,
@@ -32,6 +32,98 @@ const MOBILE_PRIMARY = [
   { label: 'Progres', href: '/progress-tracking', icon: TrendingUp },
 ];
 
+function useLiquidIndicator(containerRef, activeKey, storageKey) {
+  const [position, setPosition] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const previous = window.__easyFisioLiquidPositions?.[storageKey];
+    return previous && previous.activeKey !== activeKey ? previous.position : null;
+  });
+  const positionRef = useRef(position);
+  positionRef.current = position;
+
+  const measure = useCallback(() => {
+    const container = containerRef.current;
+    if (!container || !activeKey) {
+      setPosition(null);
+      return;
+    }
+
+    const activeItem = [...container.querySelectorAll('[data-liquid-item]')]
+      .find((item) => item.dataset.liquidItem === activeKey);
+    if (!activeItem) {
+      setPosition(null);
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const itemRect = activeItem.getBoundingClientRect();
+    if (itemRect.width === 0 || itemRect.height === 0) return;
+
+    const nextPosition = {
+      left: itemRect.left - containerRect.left,
+      top: itemRect.top - containerRect.top,
+      width: itemRect.width,
+      height: itemRect.height,
+    };
+    setPosition(nextPosition);
+    window.__easyFisioLiquidPositions = window.__easyFisioLiquidPositions || {};
+    window.__easyFisioLiquidPositions[storageKey] = { activeKey, position: nextPosition };
+  }, [activeKey, containerRef, storageKey]);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    let firstFrame;
+    let secondFrame;
+    let observer = null;
+    const observeLayout = () => {
+      observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+      observer?.observe(container);
+      container.querySelectorAll('[data-liquid-item]').forEach((item) => observer?.observe(item));
+      window.addEventListener('resize', measure);
+    };
+
+    if (positionRef.current) {
+      firstFrame = window.requestAnimationFrame(() => {
+        secondFrame = window.requestAnimationFrame(() => {
+          measure();
+          observeLayout();
+        });
+      });
+    } else {
+      measure();
+      observeLayout();
+    }
+
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(secondFrame);
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [containerRef, measure]);
+
+  return position;
+}
+
+function LiquidIndicator({ position }) {
+  if (!position) return null;
+
+  return (
+    <span
+      aria-hidden="true"
+      className="liquid-glass-indicator"
+      style={{
+        left: position.left,
+        top: position.top,
+        width: position.width,
+        height: position.height,
+      }}
+    />
+  );
+}
+
 function performLogout() {
   try {
     Object.keys(localStorage)
@@ -61,7 +153,16 @@ export default function Navbar() {
 
   const isActive = (href) => url === href || url.startsWith(href + '/');
   const isRagActive = (href) => (href === '/supervisor/rag' ? url === href : isActive(href));
-  const isAccountActive = isActive('/profile') || isActive('/settings');
+  const isAccountActive = isActive('/profile') || isActive('/settings') || isActive('/pengaturan/perangkat');
+  const activeDesktopHref = navItems.find(({ href }) =>
+    canManageRag && href.startsWith('/supervisor/rag') ? isRagActive(href) : isActive(href)
+  )?.href;
+  const activeMobileHref = MOBILE_PRIMARY.find(({ href }) => isActive(href))?.href
+    || (isAccountActive || accountSheetOpen ? 'account' : null);
+  const desktopNavRef = useRef(null);
+  const mobileNavRef = useRef(null);
+  const desktopIndicator = useLiquidIndicator(desktopNavRef, activeDesktopHref, 'desktop');
+  const mobileIndicator = useLiquidIndicator(mobileNavRef, activeMobileHref, 'mobile');
 
   useEffect(() => {
     setAccountSheetOpen(false);
@@ -69,8 +170,8 @@ export default function Navbar() {
 
   return (
     <>
-      {/* Sidebar Desktop Solid PhysioKit */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r border-slate-200 bg-white px-3.5 py-5 md:flex print:hidden">
+      {/* Sidebar Desktop Liquid Glass */}
+      <aside className="glass-nav-rail sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r px-3.5 py-5 md:flex print:hidden">
         <div>
           <div className="mb-6 flex items-center gap-3 px-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
@@ -82,16 +183,19 @@ export default function Navbar() {
             </span>
           </div>
 
-          <nav className="flex flex-col gap-1" aria-label="Navigasi utama">
+          <nav ref={desktopNavRef} className="relative isolate flex flex-col gap-1" aria-label="Navigasi utama">
+            <LiquidIndicator position={desktopIndicator} />
             {navItems.map(({ label, href, icon: Icon }) => {
               const active = canManageRag && href.startsWith('/supervisor/rag') ? isRagActive(href) : isActive(href);
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-semibold transition-colors ${
+                  data-liquid-item={href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative z-10 flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors duration-300 ${
                     active
-                      ? 'bg-blue-600 text-white'
+                      ? 'text-blue-950'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
@@ -136,8 +240,8 @@ export default function Navbar() {
         </div>
       </aside>
 
-      {/* Top Bar Mobile Solid */}
-      <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 md:hidden print:hidden">
+      {/* Top Bar Mobile Liquid Glass */}
+      <header className="glass-nav-top sticky top-0 z-40 flex h-14 items-center justify-between border-b px-4 md:hidden print:hidden">
         <Link href="/dashboard" className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
             <Activity size={16} strokeWidth={2.2} aria-hidden="true" />
@@ -167,7 +271,7 @@ export default function Navbar() {
             onClick={() => setAccountSheetOpen(false)}
             aria-hidden="true"
           />
-          <div className="fixed inset-x-0 bottom-16 mx-3 rounded-md border border-slate-200 bg-white p-2 shadow-lg">
+          <div className="glass-nav-drawer fixed inset-x-0 bottom-16 mx-3 rounded-2xl border p-2 shadow-xl">
             {authUser && (
               <div className="border-b border-slate-100 px-3 py-2.5 mb-1">
                 <p className="text-xs font-bold text-slate-900 truncate">{authUser.name}</p>
@@ -238,17 +342,20 @@ export default function Navbar() {
       {/* Fixed Bottom Nav Mobile Solid */}
       <nav
         aria-label="Navigasi bawah"
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-white px-1 py-1 md:hidden print:hidden"
+        className="glass-nav-dock fixed bottom-0 inset-x-0 z-40 border-t px-1 py-1 md:hidden print:hidden"
       >
-        <div className="grid grid-cols-5 gap-1">
+        <div ref={mobileNavRef} className="relative isolate grid grid-cols-5 gap-1">
+          <LiquidIndicator position={mobileIndicator} />
           {MOBILE_PRIMARY.map(({ label, href, icon: Icon }) => {
             const active = isActive(href);
             return (
               <Link
                 key={href}
                 href={href}
-                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 transition-colors ${
-                  active ? 'bg-blue-50 text-blue-600' : 'text-slate-500 hover:text-slate-800'
+                data-liquid-item={href}
+                aria-current={active ? 'page' : undefined}
+                className={`relative z-10 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-300 ${
+                  active ? 'text-blue-950' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <span className="flex h-5 w-5 items-center justify-center">
@@ -261,9 +368,11 @@ export default function Navbar() {
           <button
             type="button"
             onClick={() => setAccountSheetOpen((v) => !v)}
-            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 transition-colors ${
+            data-liquid-item="account"
+            aria-current={isAccountActive ? 'page' : undefined}
+            className={`relative z-10 flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-300 ${
               isAccountActive || accountSheetOpen
-                ? 'bg-blue-50 text-blue-600'
+                ? 'text-blue-950'
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >

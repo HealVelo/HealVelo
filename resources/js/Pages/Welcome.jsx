@@ -176,7 +176,7 @@ export default function Welcome() {
         <meta name="description" content="Platform dokumentasi asesmen fisioterapi dengan rekomendasi special test dan ringkasan klinis berbantuan AI." />
       </Head>
 
-      <header className="relative z-20 border-b border-slate-200/80 bg-white">
+      <header className="glass-public-nav sticky top-0 z-20 border-b">
         <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10">
           <a href="#beranda" aria-label="EasyFisio, ke beranda"><BrandMark /></a>
 

@@ -29,7 +29,7 @@ export default function AppLayout({ title, children }) {
   const isWarning = Boolean(flash?.warning || flash?.error);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col md:flex-row font-sans selection:bg-blue-600 selection:text-white">
+    <div className="app-glass-canvas min-h-screen text-slate-900 flex flex-col md:flex-row font-sans selection:bg-blue-600 selection:text-white">
       <Head title={title ? `${title} - HealVelo` : 'HealVelo'} />
 
       <div className="print:hidden shrink-0">
