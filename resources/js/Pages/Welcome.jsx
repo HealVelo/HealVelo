@@ -61,11 +61,11 @@ const steps = [
 function BrandMark({ light = false }) {
   return (
     <span className="flex items-center gap-2.5">
-      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-900/10">
+      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#1E5BFF] text-white shadow-sm shadow-blue-900/10">
         <Activity size={22} strokeWidth={2.4} aria-hidden="true" />
       </span>
       <span className={`text-lg font-extrabold tracking-tight ${light ? 'text-white' : 'text-slate-950'}`}>
-        Easy<span className={light ? 'text-cyan-300' : 'text-blue-600'}>Fisio</span>
+        Easy<span className={light ? 'text-cyan-300' : 'text-[#1E5BFF]'}>Fisio</span>
       </span>
     </span>
   );
@@ -188,7 +188,7 @@ export default function Welcome() {
 
           <div className="flex items-center gap-2.5 sm:gap-3">
             <Link href="/login" className="rounded-xl px-3 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-100 sm:px-4">Masuk</Link>
-            <Link href="/register" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-900/15 transition-colors hover:bg-blue-700 sm:px-4">
+            <Link href="/register" className="inline-flex items-center gap-2 rounded-xl bg-[#1E5BFF] px-3.5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-900/15 transition-colors hover:bg-[#174BDB] sm:px-4">
               <span className="hidden sm:inline">Buat akun</span><span className="sm:hidden">Daftar</span>
               <ArrowUpRight size={15} aria-hidden="true" />
             </Link>

@@ -174,12 +174,11 @@ export default function Navbar() {
       <aside className="glass-nav-rail sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r px-3.5 py-5 md:flex print:hidden">
         <div>
           <div className="mb-6 flex items-center gap-3 px-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#1E5BFF] text-white">
               <Activity size={18} strokeWidth={2.2} aria-hidden="true" />
             </div>
             <span className="text-base font-bold tracking-tight" aria-label="Easy Fisio">
-              <span className="text-[#00B7F5]">Easy</span>{' '}
-              <span className="text-blue-950">Fisio</span>
+              <span className="text-slate-950">Easy</span><span className="text-[#1E5BFF]">Fisio</span>
             </span>
           </div>
 
@@ -243,12 +242,11 @@ export default function Navbar() {
       {/* Top Bar Mobile Liquid Glass */}
       <header className="glass-nav-top sticky top-0 z-40 flex h-14 items-center justify-between border-b px-4 md:hidden print:hidden">
         <Link href="/dashboard" className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-[#1E5BFF] text-white">
             <Activity size={16} strokeWidth={2.2} aria-hidden="true" />
           </div>
           <span className="text-sm font-bold tracking-tight" aria-label="Easy Fisio">
-            <span className="text-[#00B7F5]">Easy</span>{' '}
-            <span className="text-blue-950">Fisio</span>
+            <span className="text-slate-950">Easy</span><span className="text-[#1E5BFF]">Fisio</span>
           </span>
         </Link>
 
