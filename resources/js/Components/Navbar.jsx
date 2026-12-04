@@ -76,7 +76,10 @@ export default function Navbar() {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
               <Activity size={18} strokeWidth={2.2} aria-hidden="true" />
             </div>
-            <span className="text-base font-bold tracking-tight text-slate-900">HealVelo</span>
+            <span className="text-base font-bold tracking-tight" aria-label="Easy Fisio">
+              <span className="text-sky-400">Easy</span>{' '}
+              <span className="text-blue-950">Fisio</span>
+            </span>
           </div>
 
           <nav className="flex flex-col gap-1" aria-label="Navigasi utama">
@@ -139,7 +142,10 @@ export default function Navbar() {
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
             <Activity size={16} strokeWidth={2.2} aria-hidden="true" />
           </div>
-          <span className="text-sm font-bold tracking-tight text-slate-900">HealVelo</span>
+          <span className="text-sm font-bold tracking-tight" aria-label="Easy Fisio">
+            <span className="text-sky-400">Easy</span>{' '}
+            <span className="text-blue-950">Fisio</span>
+          </span>
         </Link>
 
         <button
