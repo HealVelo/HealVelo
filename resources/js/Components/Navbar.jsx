@@ -11,8 +11,9 @@ import {
   Menu,
   X,
   Smartphone,
-  MessageCircle,
   Database,
+  Tags,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -46,15 +47,20 @@ export default function Navbar() {
   const { url, props } = usePage();
   const authUser = props.auth?.user;
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
+  const canManageRag = ['admin', 'supervisor'].includes(authUser?.role);
   const navItems = [
     ...NAV_ITEMS,
-    { label: 'Asisten RAG', href: '/rag/chat', icon: MessageCircle },
-    ...(authUser?.role === 'supervisor'
-      ? [{ label: 'Dashboard RAG', href: '/supervisor/rag', icon: Database }]
+    ...(canManageRag
+      ? [
+          { label: 'Dashboard RAG', href: '/supervisor/rag', icon: Database },
+          { label: 'Kategori Dokumen', href: '/supervisor/rag/categories', icon: Tags },
+          { label: 'Personalisasi Chatbot', href: '/supervisor/rag/personalization', icon: SlidersHorizontal },
+        ]
       : []),
   ];
 
   const isActive = (href) => url === href || url.startsWith(href + '/');
+  const isRagActive = (href) => (href === '/supervisor/rag' ? url === href : isActive(href));
   const isAccountActive = isActive('/profile') || isActive('/settings');
 
   useEffect(() => {
@@ -75,7 +81,7 @@ export default function Navbar() {
 
           <nav className="flex flex-col gap-1" aria-label="Navigasi utama">
             {navItems.map(({ label, href, icon: Icon }) => {
-              const active = isActive(href);
+              const active = canManageRag && href.startsWith('/supervisor/rag') ? isRagActive(href) : isActive(href);
               return (
                 <Link
                   key={href}
@@ -108,7 +114,7 @@ export default function Navbar() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-slate-900">{authUser.name}</p>
                 <p className="text-[11px] text-slate-500 capitalize">
-                  {authUser.role === 'supervisor' ? 'Supervisor' : 'Mahasiswa'}
+                  {authUser.role === 'admin' ? 'Admin' : authUser.role === 'supervisor' ? 'Supervisor' : 'Mahasiswa'}
                 </p>
               </div>
             </Link>
@@ -160,29 +166,23 @@ export default function Navbar() {
               <div className="border-b border-slate-100 px-3 py-2.5 mb-1">
                 <p className="text-xs font-bold text-slate-900 truncate">{authUser.name}</p>
                 <p className="text-[11px] text-slate-500 capitalize">
-                  {authUser.role === 'supervisor' ? 'Supervisor' : 'Mahasiswa'}
+                  {authUser.role === 'admin' ? 'Admin' : authUser.role === 'supervisor' ? 'Supervisor' : 'Mahasiswa'}
                 </p>
               </div>
             )}
-            <Link
-              href="/rag/chat"
-              className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-semibold ${
-                isActive('/rag/chat') ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center"><MessageCircle size={16} aria-hidden="true" /></span>
-              <span>Asisten RAG</span>
-            </Link>
-            {authUser?.role === 'supervisor' && (
-              <Link
-                href="/supervisor/rag"
-                className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-semibold ${
-                  isActive('/supervisor/rag') ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center"><Database size={16} aria-hidden="true" /></span>
-                <span>Dashboard RAG</span>
-              </Link>
+            {canManageRag && (
+              <>
+                {[
+                  { label: 'Dashboard RAG', href: '/supervisor/rag', icon: Database },
+                  { label: 'Kategori Dokumen', href: '/supervisor/rag/categories', icon: Tags },
+                  { label: 'Personalisasi Chatbot', href: '/supervisor/rag/personalization', icon: SlidersHorizontal },
+                ].map(({ label, href, icon: Icon }) => (
+                  <Link key={href} href={href} className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-semibold ${isRagActive(href) ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}>
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center"><Icon size={16} aria-hidden="true" /></span>
+                    <span>{label}</span>
+                  </Link>
+                ))}
+              </>
             )}
             <Link
               href="/profile"

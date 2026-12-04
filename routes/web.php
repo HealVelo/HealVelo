@@ -58,6 +58,12 @@ Route::middleware('guest')->group(function () {
 
 });
 
+// Chatbot RAG tersedia untuk pengunjung publik dan pengguna yang sudah masuk.
+Route::get('/rag/chat', fn () => redirect('/'))->name('rag.chat');
+Route::post('/rag/chat/ask', [RagController::class, 'ask'])
+    ->middleware('throttle:20,1')
+    ->name('rag.chat.ask');
+
 // ==========================================
 // 2. AUTHENTICATED ROUTES (PORTAL KLINIS)
 // ==========================================
@@ -162,18 +168,24 @@ Route::middleware([
         ]);
     })->name('dashboard');
 
-    // Asisten RAG untuk pengguna terautentikasi, diproksi melalui Laravel.
-    Route::get('/rag/chat', [RagController::class, 'chat'])->name('rag.chat');
-    Route::post('/rag/chat/ask', [RagController::class, 'ask'])
-        ->middleware('throttle:30,1')
-        ->name('rag.chat.ask');
-
-    // Dashboard pengelolaan basis pengetahuan hanya untuk akun supervisor.
+    // Dashboard pengelolaan chatbot dan basis pengetahuan untuk admin/supervisor.
     Route::prefix('supervisor/rag')->name('supervisor.rag.')->group(function () {
         Route::get('/', [RagController::class, 'supervisorDashboard'])->name('index');
+        Route::get('/personalization', [RagController::class, 'personalizationDashboard'])->name('personalization');
+        Route::put('/personalization', [RagController::class, 'updatePersonalization'])
+            ->middleware('throttle:20,1')
+            ->name('personalization.update');
+        Route::get('/categories', [RagController::class, 'categoriesDashboard'])->name('categories');
+        Route::post('/categories', [RagController::class, 'storeCategory'])
+            ->middleware('throttle:20,1')
+            ->name('categories.store');
+        Route::patch('/categories/{categoryId}', [RagController::class, 'updateCategory'])->name('categories.update');
+        Route::delete('/categories/{categoryId}', [RagController::class, 'deleteCategory'])->name('categories.destroy');
         Route::post('/documents', [RagController::class, 'uploadDocument'])
             ->middleware('throttle:10,1')
             ->name('documents.store');
+        Route::patch('/documents/{documentId}/category', [RagController::class, 'updateDocumentCategory'])
+            ->name('documents.category.update');
         Route::delete('/documents/{documentId}', [RagController::class, 'deleteDocument'])
             ->name('documents.destroy');
     });

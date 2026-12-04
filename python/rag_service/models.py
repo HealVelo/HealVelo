@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -11,6 +11,31 @@ EMBEDDING_DIMENSION = 768
 
 class Base(DeclarativeBase):
     pass
+
+
+class RagCategory(Base):
+    __tablename__ = "rag_categories"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    documents: Mapped[list["RagDocument"]] = relationship(back_populates="category")
+
+
+class RagBotConfig(Base):
+    __tablename__ = "rag_bot_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
 
 class RagDocument(Base):
@@ -26,6 +51,9 @@ class RagDocument(Base):
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
     uploaded_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    category_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("rag_categories.id", ondelete="SET NULL"), nullable=True
+    )
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     extracted_characters: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -37,6 +65,7 @@ class RagDocument(Base):
     chunks: Mapped[list["RagChunk"]] = relationship(
         back_populates="document", cascade="all, delete-orphan", passive_deletes=True
     )
+    category: Mapped[RagCategory | None] = relationship(back_populates="documents")
 
 
 class RagChunk(Base):

@@ -28,6 +28,16 @@ def initialize_database() -> None:
     with engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(bind=engine)
+    # create_all does not add columns to existing installations. Keep RAG upgrades
+    # idempotent so a redeploy can safely extend the document table in place.
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE rag_documents ADD COLUMN IF NOT EXISTS category_id BIGINT "
+            "REFERENCES rag_categories(id) ON DELETE SET NULL"
+        ))
+        connection.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_rag_documents_category_id ON rag_documents(category_id)"
+        ))
     with SessionLocal.begin() as session:
         session.execute(
             update(RagDocument)

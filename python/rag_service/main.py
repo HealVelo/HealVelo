@@ -9,14 +9,16 @@ from pathlib import Path
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from .config import get_settings
 from .db import SessionLocal, engine, initialize_database
 from .embeddings import model_is_loaded
-from .models import RagChunk, RagDocument, RagQuestion
+from .models import RagCategory, RagChunk, RagDocument, RagQuestion
+from .personalization import get_chatbot_settings, save_chatbot_settings
 from .rag import answer_question, overview_data, process_document_job
-from .schemas import ChatRequest
+from .schemas import CategoryCreate, CategoryUpdate, ChatRequest, DocumentCategoryAssignment, PersonalizationSettings
 from .security import require_service_token
 
 
@@ -81,10 +83,111 @@ def admin_overview(_: None = Depends(require_service_token)) -> dict:
         return overview_data(session)
 
 
+@app.get("/internal/admin/settings")
+def admin_settings(_: None = Depends(require_service_token)) -> dict:
+    with SessionLocal() as session:
+        return {"settings": get_chatbot_settings(session)}
+
+
+@app.put("/internal/admin/settings")
+def update_admin_settings(
+    payload: PersonalizationSettings,
+    _: None = Depends(require_service_token),
+) -> dict:
+    with SessionLocal() as session:
+        settings = save_chatbot_settings(session, payload.model_dump())
+        return {"settings": settings}
+
+
+def _category_payload(category: RagCategory, document_count: int | None = None) -> dict:
+    return {
+        "id": category.id,
+        "name": category.name,
+        "description": category.description,
+        "is_active": category.is_active,
+        "document_count": document_count,
+        "created_at": category.created_at.isoformat() if category.created_at else None,
+    }
+
+
+@app.get("/internal/admin/categories")
+def list_categories(_: None = Depends(require_service_token)) -> dict:
+    with SessionLocal() as session:
+        categories = session.scalars(select(RagCategory).order_by(RagCategory.name.asc())).all()
+        counts = dict(session.execute(
+            select(RagDocument.category_id, func.count(RagDocument.id))
+            .where(RagDocument.category_id.is_not(None))
+            .group_by(RagDocument.category_id)
+        ).all())
+        return {"categories": [_category_payload(item, counts.get(item.id, 0)) for item in categories]}
+
+
+@app.post("/internal/admin/categories", status_code=201)
+def create_category(
+    payload: CategoryCreate,
+    _: None = Depends(require_service_token),
+) -> dict:
+    with SessionLocal() as session:
+        category = RagCategory(
+            name=payload.name.strip(),
+            description=payload.description.strip() if payload.description else None,
+            is_active=payload.is_active,
+        )
+        session.add(category)
+        try:
+            session.commit()
+        except IntegrityError as exception:
+            session.rollback()
+            raise HTTPException(status_code=409, detail="Nama kategori sudah digunakan.") from exception
+        session.refresh(category)
+        return {"category": _category_payload(category, 0)}
+
+
+@app.patch("/internal/admin/categories/{category_id}")
+def update_category(
+    category_id: int,
+    payload: CategoryUpdate,
+    _: None = Depends(require_service_token),
+) -> dict:
+    with SessionLocal() as session:
+        category = session.get(RagCategory, category_id)
+        if category is None:
+            raise HTTPException(status_code=404, detail="Kategori tidak ditemukan.")
+        changes = payload.model_dump(exclude_unset=True)
+        if "name" in changes and changes["name"] is not None:
+            category.name = changes["name"].strip()
+        if "description" in changes:
+            category.description = changes["description"].strip() if changes["description"] else None
+        if "is_active" in changes and changes["is_active"] is not None:
+            category.is_active = changes["is_active"]
+        try:
+            session.commit()
+        except IntegrityError as exception:
+            session.rollback()
+            raise HTTPException(status_code=409, detail="Nama kategori sudah digunakan.") from exception
+        session.refresh(category)
+        count = session.scalar(
+            select(func.count()).select_from(RagDocument).where(RagDocument.category_id == category_id)
+        ) or 0
+        return {"category": _category_payload(category, count)}
+
+
+@app.delete("/internal/admin/categories/{category_id}")
+def delete_category(category_id: int, _: None = Depends(require_service_token)) -> dict:
+    with SessionLocal() as session:
+        category = session.get(RagCategory, category_id)
+        if category is None:
+            raise HTTPException(status_code=404, detail="Kategori tidak ditemukan.")
+        session.delete(category)
+        session.commit()
+    return {"deleted": True, "id": category_id}
+
+
 @app.post("/internal/admin/documents", status_code=202)
 def upload_document(
     background_tasks: BackgroundTasks,
     uploaded_by: int = Form(..., ge=1),
+    category_id: int | None = Form(default=None, ge=1),
     file: UploadFile = File(...),
     _: None = Depends(require_service_token),
 ) -> JSONResponse:
@@ -129,6 +232,8 @@ def upload_document(
 
     sha256 = hashlib.sha256(content).hexdigest()
     with SessionLocal() as session:
+        if category_id is not None and session.get(RagCategory, category_id) is None:
+            raise HTTPException(status_code=422, detail="Kategori dokumen tidak ditemukan.")
         existing = session.scalar(select(RagDocument).where(RagDocument.sha256 == sha256))
         if existing and existing.status != "failed":
             return JSONResponse(
@@ -142,6 +247,7 @@ def upload_document(
             existing.file_size = len(content)
             existing.status = "queued"
             existing.uploaded_by = uploaded_by
+            existing.category_id = category_id
             existing.chunk_count = 0
             existing.error_message = None
             session.query(RagChunk).filter(RagChunk.document_id == existing.id).delete()
@@ -154,6 +260,7 @@ def upload_document(
                 file_size=len(content),
                 status="queued",
                 uploaded_by=uploaded_by,
+                category_id=category_id,
             )
             session.add(document)
             session.flush()
@@ -166,6 +273,23 @@ def upload_document(
 
     background_tasks.add_task(process_document_job, document_id, temporary_path)
     return JSONResponse(status_code=202, content={"message": "Berkas masuk antrean pemrosesan.", "document": {"id": document_id, "filename": original_name, "status": "queued"}})
+
+
+@app.patch("/internal/admin/documents/{document_id}/category")
+def update_document_category(
+    document_id: int,
+    payload: DocumentCategoryAssignment,
+    _: None = Depends(require_service_token),
+) -> dict:
+    with SessionLocal() as session:
+        document = session.get(RagDocument, document_id)
+        if document is None:
+            raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
+        if payload.category_id is not None and session.get(RagCategory, payload.category_id) is None:
+            raise HTTPException(status_code=422, detail="Kategori dokumen tidak ditemukan.")
+        document.category_id = payload.category_id
+        session.commit()
+        return {"document": _document_payload(document)}
 
 
 @app.delete("/internal/admin/documents/{document_id}")

@@ -36,8 +36,8 @@ class RagController extends Controller
         try {
             $response = $this->ragClient()->post('/v1/chat', [
                 'question' => $validated['question'],
-                'user_id' => $request->user()->id,
-                'user_role' => $request->user()->role,
+                'user_id' => $request->user()?->id,
+                'user_role' => $request->user()?->role ?? 'public',
             ]);
 
             return response()->json($response->json() ?? [
@@ -45,7 +45,7 @@ class RagController extends Controller
             ], $response->status());
         } catch (Throwable $exception) {
             Log::warning('RAG chat service is unavailable.', [
-                'user_id' => $request->user()->id,
+                'user_id' => $request->user()?->id,
                 'exception' => $exception,
             ]);
 
@@ -65,6 +65,7 @@ class RagController extends Controller
         $overview = [
             'stats' => ['documents' => 0, 'ready_documents' => 0, 'chunks' => 0, 'questions' => 0],
             'documents' => [],
+            'categories' => [],
             'questions' => [],
         ];
 
@@ -102,7 +103,8 @@ class RagController extends Controller
         })->values();
 
         $overview['questions'] = collect($overview['questions'])->map(function (array $question) use ($actorNames) {
-            $question['user_name'] = $actorNames[$question['user_id'] ?? null] ?? 'Pengguna';
+            $question['user_name'] = $actorNames[$question['user_id'] ?? null]
+                ?? (($question['user_role'] ?? null) === 'public' ? 'Pengunjung' : 'Pengguna');
             return $question;
         })->values();
 
@@ -114,6 +116,181 @@ class RagController extends Controller
         ]);
     }
 
+    public function personalizationDashboard(Request $request): Response
+    {
+        $this->authorizeSupervisor($request);
+        $settings = [
+            'enabled' => true,
+            'tone' => 'formal',
+            'warmth' => 'warm',
+            'enthusiasm' => 'balanced',
+            'emoji_frequency' => 'rare',
+            'layout' => 'structured',
+            'headings_lists' => 'balanced',
+            'custom_instructions' => '',
+            'abbreviations' => '',
+        ];
+        $available = false;
+        $error = null;
+
+        if ($this->serviceConfigured()) {
+            try {
+                $response = $this->ragClient()->get('/internal/admin/settings');
+                if ($response->successful()) {
+                    $settings = array_replace($settings, $response->json('settings') ?? []);
+                    $available = true;
+                } else {
+                    $error = 'Layanan RAG merespons dengan status ' . $response->status() . '.';
+                }
+            } catch (Throwable $exception) {
+                Log::warning('RAG personalization settings could not load.', [
+                    'user_id' => $request->user()->id,
+                    'exception' => $exception,
+                ]);
+                $error = 'Layanan RAG belum dapat dihubungi.';
+            }
+        }
+
+        return Inertia::render('Rag/Personalization', [
+            'settings' => $settings,
+            'serviceConfigured' => $this->serviceConfigured(),
+            'serviceAvailable' => $available,
+            'serviceError' => $error,
+        ]);
+    }
+
+    public function updatePersonalization(Request $request): RedirectResponse
+    {
+        $this->authorizeSupervisor($request);
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'tone' => ['required', 'in:formal,friendly,casual'],
+            'warmth' => ['required', 'in:neutral,warm,very_warm'],
+            'enthusiasm' => ['required', 'in:calm,balanced,enthusiastic'],
+            'emoji_frequency' => ['required', 'in:never,rare,often'],
+            'layout' => ['required', 'in:concise,structured,conversational'],
+            'headings_lists' => ['required', 'in:minimal,balanced,frequent'],
+            'custom_instructions' => ['nullable', 'string', 'max:6000'],
+            'abbreviations' => ['nullable', 'string', 'max:12000'],
+        ]);
+
+        if (! $this->serviceConfigured()) {
+            return back()->with('warning', 'Layanan RAG belum dikonfigurasi pada server.');
+        }
+
+        try {
+            $response = $this->ragClient()->put('/internal/admin/settings', $validated);
+            if ($response->successful()) {
+                return back()->with('success', 'Personalisasi EasyFisio AI Assistant berhasil disimpan.');
+            }
+            return back()->with('warning', $response->json('detail', 'Pengaturan chatbot tidak dapat disimpan.'));
+        } catch (Throwable $exception) {
+            Log::warning('RAG personalization update failed.', [
+                'user_id' => $request->user()->id,
+                'exception' => $exception,
+            ]);
+            return back()->with('warning', 'Layanan RAG belum dapat dihubungi. Pengaturan belum disimpan.');
+        }
+    }
+
+    public function categoriesDashboard(Request $request): Response
+    {
+        $this->authorizeSupervisor($request);
+        $categories = [];
+        $available = false;
+        $error = null;
+        if ($this->serviceConfigured()) {
+            try {
+                $response = $this->ragClient()->get('/internal/admin/categories');
+                if ($response->successful()) {
+                    $categories = $response->json('categories') ?? [];
+                    $available = true;
+                } else {
+                    $error = 'Layanan RAG merespons dengan status ' . $response->status() . '.';
+                }
+            } catch (Throwable $exception) {
+                Log::warning('RAG document categories could not load.', [
+                    'user_id' => $request->user()->id,
+                    'exception' => $exception,
+                ]);
+                $error = 'Layanan RAG belum dapat dihubungi.';
+            }
+        }
+
+        return Inertia::render('Rag/Categories', [
+            'categories' => $categories,
+            'serviceConfigured' => $this->serviceConfigured(),
+            'serviceAvailable' => $available,
+            'serviceError' => $error,
+        ]);
+    }
+
+    public function storeCategory(Request $request): RedirectResponse
+    {
+        $this->authorizeSupervisor($request);
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:120'],
+            'description' => ['nullable', 'string', 'max:500'],
+        ]);
+        return $this->categoryRequest($request, 'post', '/internal/admin/categories', [
+            'name' => trim($validated['name']),
+            'description' => trim($validated['description'] ?? '') ?: null,
+            'is_active' => true,
+        ], 'Kategori dokumen berhasil ditambahkan.');
+    }
+
+    public function updateCategory(Request $request, int $categoryId): RedirectResponse
+    {
+        $this->authorizeSupervisor($request);
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'min:2', 'max:120'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+        if (isset($validated['name'])) {
+            $validated['name'] = trim($validated['name']);
+        }
+        if (array_key_exists('description', $validated)) {
+            $validated['description'] = trim($validated['description'] ?? '') ?: null;
+        }
+        return $this->categoryRequest($request, 'patch', '/internal/admin/categories/' . $categoryId, $validated, 'Kategori dokumen berhasil diperbarui.');
+    }
+
+    public function deleteCategory(Request $request, int $categoryId): RedirectResponse
+    {
+        $this->authorizeSupervisor($request);
+        if (! $this->serviceConfigured()) {
+            return back()->with('warning', 'Layanan RAG belum dikonfigurasi pada server.');
+        }
+        try {
+            $response = $this->ragClient()->delete('/internal/admin/categories/' . $categoryId);
+            if ($response->successful()) {
+                return back()->with('success', 'Kategori dihapus. Dokumen di dalamnya tetap tersimpan tanpa kategori.');
+            }
+            return back()->with('warning', $response->json('detail', 'Kategori tidak dapat dihapus.'));
+        } catch (Throwable $exception) {
+            Log::warning('RAG category removal failed.', ['user_id' => $request->user()->id, 'exception' => $exception]);
+            return back()->with('warning', 'Layanan RAG belum dapat dihubungi.');
+        }
+    }
+
+    private function categoryRequest(Request $request, string $method, string $path, array $payload, string $success): RedirectResponse
+    {
+        if (! $this->serviceConfigured()) {
+            return back()->with('warning', 'Layanan RAG belum dikonfigurasi pada server.');
+        }
+        try {
+            $response = $this->ragClient()->{$method}($path, $payload);
+            if ($response->successful()) {
+                return back()->with('success', $success);
+            }
+            return back()->with('warning', $response->json('detail', 'Kategori tidak dapat disimpan.'));
+        } catch (Throwable $exception) {
+            Log::warning('RAG category update failed.', ['user_id' => $request->user()->id, 'exception' => $exception]);
+            return back()->with('warning', 'Layanan RAG belum dapat dihubungi.');
+        }
+    }
+
     public function uploadDocument(Request $request): RedirectResponse
     {
         $this->authorizeSupervisor($request);
@@ -122,6 +299,7 @@ class RagController extends Controller
                 'required', 'file', 'max:20480',
                 'mimes:pdf,xlsx,xls,xlsm,csv,png,jpg,jpeg,webp,tif,tiff,bmp',
             ],
+            'category_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
         if (! $this->serviceConfigured()) {
@@ -137,9 +315,10 @@ class RagController extends Controller
                     $file->getClientOriginalName(),
                     ['Content-Type' => $file->getMimeType() ?: 'application/octet-stream'],
                 )
-                ->post('/internal/admin/documents', [
+                ->post('/internal/admin/documents', array_filter([
                     'uploaded_by' => $request->user()->id,
-                ]);
+                    'category_id' => $validated['category_id'] ?? null,
+                ], fn ($value) => $value !== null));
 
             if ($response->status() === 409) {
                 return back()->with('warning', $response->json('detail', 'Dokumen yang sama sudah pernah diunggah.'));
@@ -186,9 +365,40 @@ class RagController extends Controller
         return back()->with('warning', 'Dokumen tidak dapat dihapus karena layanan RAG belum dapat dihubungi.');
     }
 
+    public function updateDocumentCategory(Request $request, int $documentId): RedirectResponse
+    {
+        $this->authorizeSupervisor($request);
+        $validated = $request->validate([
+            'category_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+        if (! $this->serviceConfigured()) {
+            return back()->with('warning', 'Layanan RAG belum dikonfigurasi pada server.');
+        }
+        try {
+            $response = $this->ragClient()->patch('/internal/admin/documents/' . $documentId . '/category', [
+                'category_id' => isset($validated['category_id']) ? (int) $validated['category_id'] : null,
+            ]);
+            if ($response->successful()) {
+                return back()->with('success', 'Kategori dokumen berhasil diperbarui.');
+            }
+            return back()->with('warning', $response->json('detail', 'Kategori dokumen tidak dapat diperbarui.'));
+        } catch (Throwable $exception) {
+            Log::warning('RAG document category update failed.', [
+                'user_id' => $request->user()->id,
+                'document_id' => $documentId,
+                'exception' => $exception,
+            ]);
+            return back()->with('warning', 'Layanan RAG belum dapat dihubungi.');
+        }
+    }
+
     private function authorizeSupervisor(Request $request): void
     {
-        abort_unless($request->user()?->role === 'supervisor', 403, 'Hanya supervisor yang dapat mengakses dashboard RAG.');
+        abort_unless(
+            in_array($request->user()?->role, ['admin', 'supervisor'], true),
+            403,
+            'Hanya admin atau supervisor yang dapat mengakses pengelolaan chatbot.'
+        );
     }
 
     private function serviceConfigured(): bool

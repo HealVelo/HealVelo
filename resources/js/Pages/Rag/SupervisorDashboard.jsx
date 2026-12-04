@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import {
   AlertCircle,
@@ -14,6 +14,8 @@ import {
   Search,
   Trash2,
   UploadCloud,
+  Tags,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 function formatSize(bytes = 0) {
@@ -58,16 +60,17 @@ export default function RagSupervisorDashboard({
   serviceError = null,
   stats = {},
   documents = [],
+  categories = [],
   questions = [],
 }) {
   const [query, setQuery] = useState('');
-  const { data, setData, post, processing, progress, errors, reset } = useForm({ file: null });
+  const { data, setData, post, processing, progress, errors, reset } = useForm({ file: null, category_id: '' });
   const pendingDocuments = documents.some((document) => ['queued', 'processing'].includes(document.status));
 
   useEffect(() => {
     if (!serviceAvailable || !pendingDocuments) return undefined;
     const timer = window.setInterval(() => {
-      router.reload({ only: ['stats', 'documents', 'questions', 'serviceAvailable', 'serviceError'], preserveScroll: true, preserveState: true });
+      router.reload({ only: ['stats', 'documents', 'categories', 'questions', 'serviceAvailable', 'serviceError'], preserveScroll: true, preserveState: true });
     }, 4000);
     return () => window.clearInterval(timer);
   }, [serviceAvailable, pendingDocuments]);
@@ -93,6 +96,10 @@ export default function RagSupervisorDashboard({
     router.delete(`/supervisor/rag/documents/${document.id}`, { preserveScroll: true });
   };
 
+  const updateDocumentCategory = (documentId, categoryId) => {
+    router.patch(`/supervisor/rag/documents/${documentId}/category`, { category_id: categoryId || null }, { preserveScroll: true });
+  };
+
   const statCards = [
     { label: 'Dokumen', value: stats.documents ?? 0, icon: FileText, tone: 'bg-blue-600' },
     { label: 'Siap digunakan', value: stats.ready_documents ?? 0, icon: CheckCircle2, tone: 'bg-emerald-600' },
@@ -107,16 +114,13 @@ export default function RagSupervisorDashboard({
           <div>
             <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-blue-700">Supervisor · Knowledge base</p>
             <h1 className="text-xl font-bold tracking-tight text-slate-900">Dashboard RAG</h1>
-            <p className="mt-1 text-xs text-slate-500">Kelola referensi dan pantau pertanyaan yang diajukan melalui Asisten EasyFisio.</p>
+            <p className="mt-1 text-xs text-slate-500">Kelola dokumen, kategori, personalisasi, dan pantau pertanyaan EasyFisio AI Assistant.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => router.reload({ only: ['stats', 'documents', 'questions', 'serviceAvailable', 'serviceError'], preserveScroll: true })}
-            disabled={!serviceConfigured}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <RefreshCw size={14} aria-hidden="true" /> Muat ulang data
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/supervisor/rag/categories" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50"><Tags size={14} aria-hidden="true" /> Kategori</Link>
+            <Link href="/supervisor/rag/personalization" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50"><SlidersHorizontal size={14} aria-hidden="true" /> Personalisasi</Link>
+            <button type="button" onClick={() => router.reload({ only: ['stats', 'documents', 'categories', 'questions', 'serviceAvailable', 'serviceError'], preserveScroll: true })} disabled={!serviceConfigured} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw size={14} aria-hidden="true" /> Muat ulang</button>
+          </div>
         </div>
 
         {!serviceConfigured ? (
@@ -163,6 +167,13 @@ export default function RagSupervisorDashboard({
               {errors.file && <p role="alert" className="mt-1 text-[11px] text-rose-600">{errors.file}</p>}
               <p className="mt-1 text-[10px] text-slate-500">Maksimum 20 MB. Gambar diproses dengan OCR Bahasa Indonesia dan Inggris.</p>
             </div>
+            <div className="w-full sm:w-56">
+              <label htmlFor="rag-category-upload" className="mb-1.5 block text-xs font-semibold text-slate-700">Kategori dokumen</label>
+              <select id="rag-category-upload" value={data.category_id} onChange={(event) => setData('category_id', event.target.value)} disabled={!serviceAvailable || processing} className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-700 disabled:opacity-50">
+                <option value="">Tanpa kategori</option>
+                {categories.filter((category) => category.is_active).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+            </div>
             <button
               type="submit"
               disabled={!serviceAvailable || !data.file || processing}
@@ -189,6 +200,13 @@ export default function RagSupervisorDashboard({
                     <div className="min-w-0">
                       <p className="break-all text-xs font-bold text-slate-900">{document.filename}</p>
                       <p className="mt-1 text-[10px] text-slate-500">{formatSize(document.file_size)} · {document.chunk_count || 0} chunk · Diunggah {formatDate(document.created_at)} · {document.uploader_name}</p>
+                      <label className="mt-2 inline-flex items-center gap-2 text-[10px] font-semibold text-slate-600">
+                        Kategori
+                        <select value={document.category_id || ''} disabled={!serviceAvailable} onChange={(event) => updateDocumentCategory(document.id, event.target.value)} className="h-7 max-w-48 rounded-md border border-slate-300 bg-white px-2 text-[10px] font-medium text-slate-700 disabled:opacity-50">
+                          <option value="">Tanpa kategori</option>
+                          {categories.map((category) => <option key={category.id} value={category.id}>{category.name}{category.is_active ? '' : ' (nonaktif)'}</option>)}
+                        </select>
+                      </label>
                       {document.error_message && <p className="mt-1 text-[10px] text-rose-700">{document.error_message}</p>}
                     </div>
                   </div>
