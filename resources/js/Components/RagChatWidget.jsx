@@ -62,7 +62,7 @@ export default function RagChatWidget() {
   };
 
   return (
-    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 z-[60] flex flex-col items-start gap-3 print:hidden sm:bottom-5 sm:left-5">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[60] flex flex-col items-end gap-3 print:hidden sm:bottom-5 sm:right-5">
       {open && (
         <section aria-label="Percakapan EasyFisio AI Assistant" className="flex h-[min(70vh,34rem)] w-[calc(100vw-1.5rem)] max-w-[25rem] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20 sm:h-[min(72vh,38rem)] sm:w-[25rem]">
           <header className="flex items-center gap-3 bg-slate-950 px-4 py-3.5 text-white">
