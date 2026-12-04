@@ -19,6 +19,7 @@ use App\Services\AiPhysioService;
 use Illuminate\Support\Facades\Storage;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DeviceController;
+use App\Http\Controllers\RagController;
 
 /*
 |--------------------------------------------------------------------------
@@ -160,6 +161,22 @@ Route::middleware([
             'weeklyActivity' => $weeklyActivity,
         ]);
     })->name('dashboard');
+
+    // Asisten RAG untuk pengguna terautentikasi, diproksi melalui Laravel.
+    Route::get('/rag/chat', [RagController::class, 'chat'])->name('rag.chat');
+    Route::post('/rag/chat/ask', [RagController::class, 'ask'])
+        ->middleware('throttle:30,1')
+        ->name('rag.chat.ask');
+
+    // Dashboard pengelolaan basis pengetahuan hanya untuk akun supervisor.
+    Route::prefix('supervisor/rag')->name('supervisor.rag.')->group(function () {
+        Route::get('/', [RagController::class, 'supervisorDashboard'])->name('index');
+        Route::post('/documents', [RagController::class, 'uploadDocument'])
+            ->middleware('throttle:10,1')
+            ->name('documents.store');
+        Route::delete('/documents/{documentId}', [RagController::class, 'deleteDocument'])
+            ->name('documents.destroy');
+    });
 
     // ------------------------------------------
     // PATIENTS MODULE

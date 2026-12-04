@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'rag' => [
+        'url' => env('RAG_SERVICE_URL'),
+        'token' => env('RAG_SERVICE_TOKEN'),
+        'timeout' => env('RAG_SERVICE_TIMEOUT', 180),
+    ],
+
 ];

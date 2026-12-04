@@ -162,6 +162,10 @@ npm run dev      # pengembangan
 npm run build    # kompilasi produksi
 ```
 
+### 5. Chatbot RAG (Python)
+
+Layanan Python untuk chatbot EasyFisio, pemrosesan dokumen, embedding E5 multilingual, pencarian pgvector, serta dashboard RAG supervisor dijelaskan di [python/README.md](python/README.md). Layanan ini dijalankan sebagai service terpisah dan berkomunikasi dengan Laravel melalui private network dan token server.
+
 ---
 
 ## Pengujian

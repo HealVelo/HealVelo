@@ -11,6 +11,8 @@ import {
   Menu,
   X,
   Smartphone,
+  MessageCircle,
+  Database,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -44,6 +46,13 @@ export default function Navbar() {
   const { url, props } = usePage();
   const authUser = props.auth?.user;
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
+  const navItems = [
+    ...NAV_ITEMS,
+    { label: 'Asisten RAG', href: '/rag/chat', icon: MessageCircle },
+    ...(authUser?.role === 'supervisor'
+      ? [{ label: 'Dashboard RAG', href: '/supervisor/rag', icon: Database }]
+      : []),
+  ];
 
   const isActive = (href) => url === href || url.startsWith(href + '/');
   const isAccountActive = isActive('/profile') || isActive('/settings');
@@ -65,7 +74,7 @@ export default function Navbar() {
           </div>
 
           <nav className="flex flex-col gap-1" aria-label="Navigasi utama">
-            {NAV_ITEMS.map(({ label, href, icon: Icon }) => {
+            {navItems.map(({ label, href, icon: Icon }) => {
               const active = isActive(href);
               return (
                 <Link
@@ -154,6 +163,26 @@ export default function Navbar() {
                   {authUser.role === 'supervisor' ? 'Supervisor' : 'Mahasiswa'}
                 </p>
               </div>
+            )}
+            <Link
+              href="/rag/chat"
+              className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-semibold ${
+                isActive('/rag/chat') ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center"><MessageCircle size={16} aria-hidden="true" /></span>
+              <span>Asisten RAG</span>
+            </Link>
+            {authUser?.role === 'supervisor' && (
+              <Link
+                href="/supervisor/rag"
+                className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-xs font-semibold ${
+                  isActive('/supervisor/rag') ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center"><Database size={16} aria-hidden="true" /></span>
+                <span>Dashboard RAG</span>
+              </Link>
             )}
             <Link
               href="/profile"
