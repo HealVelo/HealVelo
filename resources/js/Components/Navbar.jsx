@@ -77,7 +77,7 @@ export default function Navbar() {
               <Activity size={18} strokeWidth={2.2} aria-hidden="true" />
             </div>
             <span className="text-base font-bold tracking-tight" aria-label="Easy Fisio">
-              <span className="text-sky-400">Easy</span>{' '}
+              <span className="text-[#00B7F5]">Easy</span>{' '}
               <span className="text-blue-950">Fisio</span>
             </span>
           </div>
@@ -143,7 +143,7 @@ export default function Navbar() {
             <Activity size={16} strokeWidth={2.2} aria-hidden="true" />
           </div>
           <span className="text-sm font-bold tracking-tight" aria-label="Easy Fisio">
-            <span className="text-sky-400">Easy</span>{' '}
+            <span className="text-[#00B7F5]">Easy</span>{' '}
             <span className="text-blue-950">Fisio</span>
           </span>
         </Link>
